@@ -2122,3 +2122,16 @@ header h1 {
 .app[data-theme="light"] .docs .section-title p {
   color: #9c0015;
 }
+
+.app[data-theme="light"] .doc {
+  background: #f8f5f3;
+}
+.app[data-theme="light"] :is(.quick, .doc, .resource, .review-card):is(:hover, :focus-visible),
+.app[data-theme="light"] .review-card.selected,
+.app[data-theme="light"] .docs-empty:is(:hover, :focus-within) {
+  background: #f3eae7;
+  color: #281f20;
+}
+.app[data-theme="light"] .docs-empty button {
+  background: transparent;
+}
