@@ -44,9 +44,14 @@ async function fetchDiscordRoles(discordId) {
   if (error || !session?.access_token)
     throw new Error("Your portal session expired. Please sign in again.");
 
-  return fetch(`/api/roles?discordId=${encodeURIComponent(discordId)}`, {
+  const response = await fetch(`/api/roles?discordId=${encodeURIComponent(discordId)}`, {
     headers: { authorization: `Bearer ${session.access_token}` },
+    cache: "no-store",
   });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !Array.isArray(data?.roles))
+    throw new Error(data?.error || `eCrew could not retrieve Discord roles (HTTP ${response.status}).`);
+  return data;
 }
 
 const nav = [
@@ -331,6 +336,7 @@ function PortalApp({ session }) {
       if (profile) {
         setRpName(profile.rp_name);
         const memberId =
+          session.user.identities?.find((identity) => identity.provider === "discord")?.id ||
           profile.discord_id ||
           session.user.user_metadata?.provider_id ||
           session.user.user_metadata?.sub ||
@@ -345,9 +351,8 @@ function PortalApp({ session }) {
         setAccessPermissions(assignedPortalRole?.permissions || []);
         setBalance(profile.total_pay || 0);
         if (memberId) {
-          const response = await fetchDiscordRoles(memberId).catch(() => null);
-          if (response?.ok) {
-            const roleData = await response.json();
+          const roleData = await fetchDiscordRoles(memberId).catch(() => null);
+          if (roleData) {
             setDiscordRoles(roleData.roles || []);
             setRankName(roleData.primaryRole || "Crew Member");
           }
@@ -1960,9 +1965,7 @@ function ProfileModal({
     if (!memberId.trim()) return notify("Enter a Discord member ID first");
     setLoading(true);
     try {
-      const response = await fetchDiscordRoles(memberId.trim());
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Role refresh failed");
+      const data = await fetchDiscordRoles(memberId.trim());
       setRoles(data.roles || []);
       setRankName(data.primaryRole || "Crew Member");
       setDiscordId(memberId.trim());
