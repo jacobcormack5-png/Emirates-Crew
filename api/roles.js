@@ -22,7 +22,6 @@ async function syncRoles(request, response) {
     return response.status(405).json({ error: "Method not allowed" });
   if (
     !process.env.EMIRATES_BOT_URL ||
-    !process.env.PORTAL_API_SECRET ||
     !(process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL) ||
     !process.env.VITE_SUPABASE_PUBLISHABLE_KEY
   )
@@ -69,12 +68,15 @@ async function syncRoles(request, response) {
     return response.status(403).json({ error: "Use the Discord account linked to your sign-in." });
 
   const url = new URL(process.env.EMIRATES_BOT_URL.trim());
-  url.pathname = url.pathname.replace(/\/(?:api(?:\/roles)?|health)\/?$/, "").replace(/\/+$/, "") + "/api/roles";
+  // Only forward crew sessions to the verified Emirates Core service.
+  if (url.origin !== "https://emirates-core-production-4513c89e.up.railway.app")
+    return response.status(503).json({ error: "Unverified Emirates Core host." });
+  url.pathname = "/api/roles";
   url.search = new URLSearchParams({ discordId, crewId: user.id, project: new URL(process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL).origin }).toString();
   const upstream = await fetch(url, {
-    headers: { authorization: `Bearer ${process.env.PORTAL_API_SECRET.trim()}` },
+    headers: { authorization: `Bearer ${accessToken}` },
     redirect: "error",
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(18000),
   }).catch(() => null);
   const data = await upstream?.json().catch(() => null);
   if (!upstream?.ok || data?.discordId !== discordId ||
@@ -86,11 +88,13 @@ async function syncRoles(request, response) {
     if (status === 500 && data?.error === "Sync failed")
       return response.status(500).json({ error: "Emirates Core could not save roles to the crew database." });
     if (status === 401 || status === 403)
-      return response.status(502).json({ error: "Emirates Core rejected the portal connection. Ask an admin to check the shared secret." });
+      return response.status(502).json({ error: "Emirates Core could not verify your Discord session. Please sign in again." });
     if (status === 404 && typeof data?.error === "string" && data.error.includes("Member"))
       return response.status(404).json({ error: "Your linked account wasn't found in the Emirates crew server." });
     if (status === 502 && typeof data?.error === "string" && data.error.includes("configured Discord server"))
       return response.status(502).json({ error: "Emirates Core cannot access the configured crew server." });
+    if (status === 503 && data?.error === "Crew database configuration mismatch")
+      return response.status(503).json({ error: "Check the crew Supabase URL and service key on Railway." });
     if (status === 503 || status === 429)
       return response.status(503).json({ error: "Emirates Core is temporarily busy. Try again shortly." });
     return response.status(502).json({ error: "eCrew could not reach the Emirates Core roles endpoint. Check the bot URL and deployment." });
