@@ -51,15 +51,7 @@ async function syncRoles(request, response) {
     });
   }
 
-  const { data: profile, error: profileError } = await session
-    .from("crew_profiles")
-    .select("id")
-    .eq("id", user.id)
-    .single();
-  if (profileError || !profile) {
-    console.error("Role sync profile lookup", profileError?.code);
-    return response.status(500).json({ error: "eCrew could not load your crew profile." });
-  }
+  const accessOnly = request.query.access === "1";
   const identity = user.identities?.find((item) => item.provider === "discord");
   const linkedId = identity?.id || identity?.identity_data?.sub;
   if (!/^\d{17,20}$/.test(discordId))
@@ -73,6 +65,7 @@ async function syncRoles(request, response) {
     return response.status(503).json({ error: "Unverified Emirates Core host." });
   url.pathname = "/api/roles";
   url.search = new URLSearchParams({ discordId, crewId: user.id, project: new URL(process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL).origin }).toString();
+  if (accessOnly) url.searchParams.set("access","1");
   const upstream = await fetch(url, {
     headers: { authorization: `Bearer ${accessToken}` },
     redirect: "error",
@@ -102,5 +95,9 @@ async function syncRoles(request, response) {
 
   if (data.synced !== true)
     return response.status(503).json({ error: "Emirates Core did not confirm the role update." });
-  return response.status(200).json(data);
+  if (data.suspended === true) return response.status(403).json({suspended:true,error:"Your eCrew access is suspended."});
+  const {data:access,error:checkError} = await session.rpc("crew_access");
+  if (access === "suspended") return response.status(403).json({suspended:true,error:"Your eCrew access is suspended."});
+  if (checkError || access !== "allowed") return response.status(503).json({error:"Could not verify eCrew access."});
+  return response.status(200).json(accessOnly ? {allowed:true} : data);
 }
