@@ -78,6 +78,7 @@ const portalPermissions = [
   "View records",
   "View documentation",
   "View vacancies",
+  "Create vacancies",
   "Claim flights",
   "Schedule flights",
   "Review absences",
@@ -407,10 +408,26 @@ function PortalApp({ session }) {
     };
     load().catch(() => notify("Could not load your Supabase crew record"));
   }, [session.user.id]);
+  const canPublish = ["admin", "operations"].includes(portalRole) || accessPermissions.includes("Create vacancies");
+  const [vacancies, setVacancies] = useState([]);
+  const [vacancyError, setVacancyError] = useState(false);
+  useEffect(() => {
+    let current = true;
+    if (page === "Dashboard" || page === "Vacancies") {
+      supabase.from("crew_vacancies").select("id,title,description,created_at")
+        .eq("closed", false).order("created_at", {ascending:false}).then(({data,error}) => {
+          if (!current) return;
+          setVacancyError(Boolean(error));
+          if (data) setVacancies(data);
+        });
+    }
+    return () => { current = false; };
+  }, [page, session.user.id, canPublish]);
   const visibleNav = nav.filter(([n]) => {
     if (n === "Portal Management") return portalRole === "admin";
     if (n === "Dashboard") return true;
     if (portalRole === "admin") return true;
+    if (n === "Vacancies" && canPublish) return true;
     if (n === "Operations")
       return (
         accessPermissions.includes("Claim flights") ||
@@ -504,6 +521,7 @@ function PortalApp({ session }) {
         </header>
         {page === "Dashboard" ? (
           <Dashboard
+            vacancyCount={vacancyError ? "—" : vacancies.length}
             go={setPage}
             rpName={rpName}
             rankName={rankName}
@@ -514,6 +532,7 @@ function PortalApp({ session }) {
           />
         ) : (
           <Page
+            vacancyProps={{canPublish, vacancies, setVacancies, vacancyError}}
             name={page}
             flights={flights}
             setFlights={setFlights}
@@ -578,6 +597,7 @@ function Chip({ children, tone = "" }) {
   return <span className={"chip " + tone}>{children}</span>;
 }
 function Dashboard({
+  vacancyCount,
   go,
   rpName,
   rankName,
@@ -627,7 +647,7 @@ function Dashboard({
           onClick={() => go("Records")}
         />
         <Quick
-          n="0"
+          n={vacancyCount}
           label="Internal vacancies"
           action="View roles"
           onClick={() => go("Vacancies")}
@@ -809,11 +829,7 @@ function Page(p) {
       {p.name === "Records" && <Records items={p.discipline} />}{" "}
       {p.name === "Documentation" && <Documents notify={p.notify} />}{" "}
       {p.name === "Vacancies" && (
-        <Empty
-          icon={Binoculars}
-          title="No internal vacancies"
-          text="New crew opportunities will appear here when applications open."
-        />
+        <Vacancies {...p.vacancyProps} notify={p.notify} />
       )}{" "}
       {p.name === "Operations" && (
         <Operations
@@ -1856,13 +1872,16 @@ function PortalManagement({ roles, setRoles, notify, userId, crewMembers }) {
               </button>
             </div>
           </div>
-          <div className="permission-grid">
-            {portalPermissions.map((p) => (
+          {["Crew access", "Managerial access"].map((group, section) => (
+            <div key={group}>
+            <h4>{group}</h4>
+            <div className="permission-grid">
+            {portalPermissions.filter(p => ["Create vacancies","Schedule flights","Review absences","Manage discipline"].includes(p) === Boolean(section)).map((p) => (
               <label key={p}>
                 <span>
                   <strong>{p}</strong>
                   <small>
-                    {p === "Claim flights"
+                    {p === "Create vacancies" ? "Publish and close internal vacancies." : p === "Claim flights"
                       ? "Claim or release scheduled flights without creating them."
                       : p === "Schedule flights"
                       ? "Create, edit and remove flight operations."
@@ -1880,6 +1899,7 @@ function PortalManagement({ roles, setRoles, notify, userId, crewMembers }) {
               </label>
             ))}
           </div>
+          </div>))}
         </section>
       ))}
       <section className="panel role-assignments">
@@ -2078,3 +2098,46 @@ function Empty({ icon: Icon, title, text, extra = "" }) {
   );
 }
 createRoot(document.getElementById("root")).render(<App />);
+
+function Vacancies({canPublish, vacancies, setVacancies, vacancyError, notify}) {
+  const [busy, setBusy] = useState(false);
+  async function publish(event) {
+    event.preventDefault();
+    if (busy) return;
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    const title = values.get("title").trim(), description = values.get("description").trim();
+    if (!title || !description) return notify("Enter a title and description.");
+    setBusy(true);
+    const {data,error} = await supabase.from("crew_vacancies").insert({title,description}).select().single();
+    setBusy(false);
+    if (error) return notify("Could not publish the vacancy. Check your permissions.");
+    setVacancies(rows => [data,...rows.filter(row => row.id !== data.id)]);
+    form.reset();
+    notify("Vacancy published");
+  }
+  async function close(row) {
+    if (busy || !window.confirm("Close this vacancy? " + row.title)) return;
+    setBusy(true);
+    const {error} = await supabase.from("crew_vacancies").update({closed:true}).eq("id",row.id).select("id").single();
+    setBusy(false);
+    if (error) return notify("Could not close this vacancy.");
+    setVacancies(rows => rows.filter(item => item.id !== row.id));
+    notify("Vacancy closed");
+  }
+  if (vacancyError) return <Empty icon={Binoculars} title="Vacancies unavailable" text="The portal could not load internal vacancies." />;
+  return <div className={canPublish ? "split" : ""}>
+    {canPublish && <form className="panel admin-form" onSubmit={publish}>
+      <h3>Create vacancy</h3>
+      <label className="field"><span>Position</span><input name="title" required maxLength={100} /></label>
+      <label className="field"><span>Responsibilities, requirements and how to apply</span>
+        <textarea name="description" required maxLength={3000} /></label>
+      <button className="primary" disabled={busy}><Plus /> Publish vacancy</button>
+    </form>}
+    <div>{vacancies.length ? vacancies.map(row => <article className="panel admin-form" key={row.id} style={{marginBottom:16,overflowWrap:"anywhere"}}>
+      <h3>{row.title}</h3>
+      <p style={{whiteSpace:"pre-wrap"}}>{row.description}</p>
+      {canPublish && <button className="primary" disabled={busy} onClick={() => close(row)}>Close vacancy</button>}
+    </article>) : <Empty icon={Binoculars} title="No internal vacancies" text="New crew opportunities will appear here when applications open." />}</div>
+  </div>;
+}
