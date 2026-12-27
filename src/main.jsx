@@ -78,6 +78,7 @@ const portalPermissions = [
   "View records",
   "View documentation",
   "View vacancies",
+  "Manage documents",
   "Create vacancies",
   "Claim flights",
   "Schedule flights",
@@ -408,6 +409,18 @@ function PortalApp({ session }) {
     };
     load().catch(() => notify("Could not load your Supabase crew record"));
   }, [session.user.id]);
+  const canEdit = ["admin","operations"].includes(portalRole) || accessPermissions.includes("Manage documents");
+  const [documents,setDocuments] = useState([]);
+  const [docError,setDocError] = useState(false);
+  useEffect(() => {
+    let current = true;
+    if (page === "Documentation" || page === "Dashboard") {
+      supabase.from("crew_documents").select("id,title,body,link,updated_at").order("updated_at",{ascending:false}).then(({data,error}) => {
+        if (current) { setDocuments(data || []); setDocError(Boolean(error)); }
+      });
+    }
+    return () => { current = false; };
+  }, [page,session.user.id,canEdit]);
   const canPublish = ["admin", "operations"].includes(portalRole) || accessPermissions.includes("Create vacancies");
   const [vacancies, setVacancies] = useState([]);
   const [vacancyError, setVacancyError] = useState(false);
@@ -427,6 +440,7 @@ function PortalApp({ session }) {
     if (n === "Portal Management") return portalRole === "admin";
     if (n === "Dashboard") return true;
     if (portalRole === "admin") return true;
+    if (n === "Documentation" && canEdit) return true;
     if (n === "Vacancies" && canPublish) return true;
     if (n === "Operations")
       return (
@@ -521,6 +535,7 @@ function PortalApp({ session }) {
         </header>
         {page === "Dashboard" ? (
           <Dashboard
+            documents={documents}
             vacancyCount={vacancyError ? "—" : vacancies.length}
             go={setPage}
             rpName={rpName}
@@ -532,6 +547,7 @@ function PortalApp({ session }) {
           />
         ) : (
           <Page
+            docsProps={{documents,setDocuments,canEdit,error:docError}}
             vacancyProps={{canPublish, vacancies, setVacancies, vacancyError}}
             name={page}
             flights={flights}
@@ -597,6 +613,7 @@ function Chip({ children, tone = "" }) {
   return <span className={"chip " + tone}>{children}</span>;
 }
 function Dashboard({
+  documents,
   vacancyCount,
   go,
   rpName,
@@ -664,7 +681,7 @@ function Dashboard({
           </button>
         </div>
         <div className="docs-empty">
-          Documents shared with your crew role will appear here.
+          {documents.length ? <button style={{color:"inherit",overflowWrap:"anywhere"}} onClick={()=>go("Documentation")}>Latest · {documents[0].title} ↗</button> : "Documents shared with your crew role will appear here."}
         </div>
       </section>
       <aside className="rail">
@@ -827,7 +844,7 @@ function Page(p) {
         <AbsenceReview notify={p.notify} userId={p.userId} />
       )}{" "}
       {p.name === "Records" && <Records items={p.discipline} />}{" "}
-      {p.name === "Documentation" && <Documents notify={p.notify} />}{" "}
+      {p.name === "Documentation" && <Documents {...p.docsProps} notify={p.notify} />}{" "}
       {p.name === "Vacancies" && (
         <Vacancies {...p.vacancyProps} notify={p.notify} />
       )}{" "}
@@ -1377,41 +1394,62 @@ function Records({ items }) {
     </>
   );
 }
-function Documents({ notify }) {
-  return (
-    <>
-      <div className="filters">
-        <label>
-          <Search />
-          <input placeholder="Search guides, policies and documents" />
-        </label>
-        <button onClick={() => notify("Document filters updated")}>
-          <SlidersHorizontal /> Filter
-        </button>
-      </div>
-      <div className="cards">
-        {["Crew handbook", "Safety procedures", "Service standards"].map(
-          (d) => (
-            <button
-              key={d}
-              className="resource panel"
-              onClick={() => notify(`${d} opened`)}
-            >
-              <div className="doc-icon">
-                <FileText />
-              </div>
-              <Chip>CREW DOCUMENT</Chip>
-              <h3>{d}</h3>
-              <p>Available to your crew role</p>
-              <span>
-                Open document <ArrowUpRight />
-              </span>
-            </button>
-          ),
-        )}
-      </div>
-    </>
-  );
+function Documents({ notify, canEdit, documents, setDocuments, error }) {
+  const [query, setQuery] = useState("");
+  const [draft, setDraft] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [openId, setOpenId] = useState(null);
+  const shown = documents.filter(d => (d.title + " " + d.body).toLowerCase().includes(query.trim().toLowerCase()));
+  const current = documents.find(d => d.id === openId);
+  async function save(event) {
+    event.preventDefault();
+    if (!canEdit || busy) return;
+    const row = {title: draft.title.trim(), body: draft.body.trim(), link: draft.link.trim()};
+    if (!row.title || !(row.body || row.link)) return notify("Enter a title and either text or a link.");
+    if (row.link && (!URL.canParse(row.link) || !row.link.startsWith("https://"))) return notify("Use an HTTPS link.");
+    setBusy(true);
+    const table = supabase.from("crew_documents");
+    const request = draft.id
+      ? table.update({...row, updated_at:new Date().toISOString()}).eq("id",draft.id).eq("updated_at",draft.updated_at)
+      : table.insert(row);
+    const {data,error} = await request.select().maybeSingle();
+    setBusy(false);
+    if (error || !data) return notify("Could not save. Check your access or reload to see newer edits.");
+    setDocuments(items => [data,...items.filter(item => item.id !== data.id)]);
+    setDraft(null);
+    setQuery("");
+    setOpenId(data.id);
+    notify("Document saved");
+  }
+  if (error) return <Empty icon={FileText} title="Library unavailable" text="Reload to try again." />;
+  if (canEdit && draft) return <form className="panel admin-form" onSubmit={save}>
+    <h3>{draft.id ? "Edit document" : "Add document"}</h3>
+    <label className="field"><span>Title</span><input required maxLength={150} value={draft.title} onChange={e=>setDraft({...draft,title:e.target.value})}/></label>
+    <label className="field"><span>Document text</span><textarea style={{minHeight:220}} maxLength={50000} value={draft.body} onChange={e=>setDraft({...draft,body:e.target.value})}/></label>
+    <label className="field"><span>Document link (optional)</span><input type="url" placeholder="https://" value={draft.link} onChange={e=>setDraft({...draft,link:e.target.value})}/></label>
+    <p>Visible to crew with documentation access.</p>
+    <button className="primary" disabled={busy}><Save /> {busy ? "Saving…" : "Save document"}</button>
+    <button type="button" disabled={busy} onClick={()=>setDraft(null)}>Cancel</button>
+  </form>;
+  if (current) return <article className="panel admin-form" style={{overflowWrap:"anywhere"}}>
+    <div className="section-title"><button onClick={()=>setOpenId(null)}>← Library</button>
+      {canEdit && <button className="primary" onClick={()=>setDraft(current)}>Edit document</button>}</div>
+    <h3>{current.title}</h3>
+    <p style={{whiteSpace:"pre-wrap"}}>{current.body}</p>
+    {current.link?.startsWith("https://") && <a style={{color:"inherit"}} href={current.link} target="_blank" rel="noopener noreferrer">Open linked document ↗</a>}
+  </article>;
+  return <>
+    <div className="filters">
+      <label><Search /><input aria-label="Search documents" placeholder="Search guides, policies and documents" value={query} onChange={e=>setQuery(e.target.value)}/></label>
+      {canEdit && <button onClick={()=>setDraft({title:"",body:"",link:""})}><Plus /> Add document</button>}
+    </div>
+    {!shown.length && <Empty icon={FileText} title={query ? "No matching documents" : "No documents yet"} text={query ? "Try another search." : "Published crew resources will appear here."}/>}
+    <div className="cards">{shown.map(d=><button className="resource panel" key={d.id} onClick={()=>setOpenId(d.id)}>
+      <div className="doc-icon"><FileText /></div><Chip>CREW DOCUMENT</Chip>
+      <h3 style={{overflowWrap:"anywhere"}}>{d.title}</h3><p>Updated {new Date(d.updated_at).toLocaleDateString("en-GB")}</p>
+      <span>Open document <ArrowUpRight /></span>
+    </button>)}</div>
+  </>;
 }
 function Operations({
   flights,
@@ -1876,12 +1914,12 @@ function PortalManagement({ roles, setRoles, notify, userId, crewMembers }) {
             <div key={group}>
             <h4>{group}</h4>
             <div className="permission-grid">
-            {portalPermissions.filter(p => ["Create vacancies","Schedule flights","Review absences","Manage discipline"].includes(p) === Boolean(section)).map((p) => (
+            {portalPermissions.filter(p => ["Manage documents","Create vacancies","Schedule flights","Review absences","Manage discipline"].includes(p) === Boolean(section)).map((p) => (
               <label key={p}>
                 <span>
                   <strong>{p}</strong>
                   <small>
-                    {p === "Create vacancies" ? "Publish and close internal vacancies." : p === "Claim flights"
+                    {p === "Manage documents" ? "Add and edit crew documents and links." : p === "Create vacancies" ? "Publish and close internal vacancies." : p === "Claim flights"
                       ? "Claim or release scheduled flights without creating them."
                       : p === "Schedule flights"
                       ? "Create, edit and remove flight operations."
