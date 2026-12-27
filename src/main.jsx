@@ -1563,6 +1563,14 @@ function Operations({
     );
     return `Claimed by ${member?.rp_name || member?.discord_username || "another dispatcher"}`;
   };
+  const cancelFlight = async (f) => {
+    if (!canSchedule || !window.confirm("Cancel " + f.code + " on " + f.date + " at " + f.time + "? This removes the Discord event and issues no pay.")) return;
+    const {error} = await supabase.from("flights").update({status:"cancelled"})
+      .eq("id", f.id).in("status",["scheduled","boarding"]).select("id").single();
+    if (error) return notify("Could not cancel the flight. Refresh and check your scheduling access.");
+    setFlights(current => current.filter(item => item.id !== f.id));
+    notify("Flight cancelled. Discord event removal queued.");
+  };
   const end = async (f) => {
     const attended = Object.values(f.assignments || {}).includes("Jakele7");
     const { error } = await supabase.from("flights").delete().eq("id", f.id);
@@ -1663,6 +1671,9 @@ function Operations({
                 <ClipboardCheck />
                 {f.claim?.claimed_by === userId ? "Release claim" : "Claim flight"}
               </button>
+              {canSchedule && (
+                <button className="secondary" onClick={() => cancelFlight(f)}>Cancel flight</button>
+              )}
               {canSchedule && (
                 <button className="end-flight" onClick={() => end(f)}>
                   <PlaneTakeoff /> End flight
