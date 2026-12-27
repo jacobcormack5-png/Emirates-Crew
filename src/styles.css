@@ -62,46 +62,10 @@ body {
   animation: auth-card-in 0.7s ease both;
 }
 .auth-brand {
-  position: relative;
-  width: max-content;
-  margin: 0 auto 38px;
-  padding-left: 50px;
-  color: #9c0015;
-  text-align: left;
-}
-.auth-brand-mark {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 39px;
-  height: 43px;
-  border: 1.5px solid currentColor;
-  border-radius: 48% 48% 44% 44%;
-  display: grid;
-  place-items: center;
-}
-.auth-brand-mark span {
-  font: 700 12px "Optima";
-  letter-spacing: -0.08em;
-}
-.auth-brand-mark i {
-  position: absolute;
-  width: 16px;
-  height: 2px;
-  bottom: 8px;
-  background: currentColor;
-  border-radius: 99px;
-  transform: rotate(-12deg);
-}
-.auth-brand strong {
   display: block;
-  font: 700 25px/0.88 "Emirates";
-}
-.auth-brand small {
-  display: block;
-  margin: 12px 0 0 8px;
-  color: #b7b0ad;
-  font: 600 11px "Optima";
+  width: 82px;
+  height: 82px;
+  margin: 0 auto 32px;
 }
 .auth-divider,
 .session-track {
@@ -286,40 +250,10 @@ aside {
   color: #fff;
 }
 .logo {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  font-family: "Emirates", sans-serif;
-  font-size: 21px;
-  line-height: 1;
-}
-.logo small {
   display: block;
-  font: 500 10px "Optima";
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  margin-top: 8px;
-  opacity: 0.65;
-}
-.logo-mark {
-  width: 38px;
-  height: 44px;
-  border: 1px solid #ffffff66;
-  border-radius: 50% 50% 45% 45%;
-  display: grid;
-  place-items: center;
-  font-size: 24px;
-}
-.logo-mark span {
-  font: 700 12px "Optima";
-  letter-spacing: -0.08em;
-}
-.logo-mark i {
-  width: 15px;
-  height: 2px;
-  background: currentColor;
-  border-radius: 99px;
-  transform: rotate(-10deg);
+  width: 68px;
+  height: 68px;
+  margin-inline: auto;
 }
 .side-head {
   display: flex;
@@ -2180,25 +2114,11 @@ header h1 {
     transform: rotate(360deg);
   }
 }
-.logo-mark {
-  position: relative;
-  overflow: hidden;
-  font-family: "Emirates", Arial, sans-serif !important;
-  font-size: 13px !important;
-  letter-spacing: -0.04em;
-  font-weight: 700;
+.app[data-theme="light"] .docs-empty {
+  background: #f8f5f3;
+  color: #594c49;
+  border: 1px solid var(--line);
 }
-.logo-mark span {
-  position: relative;
-  z-index: 2;
-}
-.logo-mark i {
-  position: absolute;
-  left: 7px;
-  right: 7px;
-  bottom: 7px;
-  height: 2px;
-  background: white;
-  border-radius: 50%;
-  transform: skewX(-35deg);
+.app[data-theme="light"] .docs .section-title p {
+  color: #9c0015;
 }
