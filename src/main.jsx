@@ -270,19 +270,7 @@ function Landing() {
 }
 
 function AuthBrand() {
-  return (
-    <div className="auth-brand" aria-label="Emirates Crew Portal">
-      <div className="auth-brand-mark" aria-hidden="true">
-        <span>EK</span>
-        <i />
-      </div>
-      <div>
-        <strong>Emirates Crew</strong>
-        <strong>Portal</strong>
-      </div>
-      <small>eCrew Portal</small>
-    </div>
-  );
+  return <img className="auth-brand" src="/emirates.svg" alt="Emirates" />;
 }
 
 function SessionLoader() {
@@ -634,17 +622,7 @@ function PortalApp({ session }) {
   );
 }
 function Logo() {
-  return (
-    <div className="logo">
-      <div className="logo-mark" aria-hidden="true">
-        <span>EK</span>
-        <i />
-      </div>
-      <div>
-        Emirates Crew<small>Operations Portal</small>
-      </div>
-    </div>
-  );
+  return <img className="logo" src="/emirates.svg" alt="Emirates" />;
 }
 function Chip({ children, tone = "" }) {
   return <span className={"chip " + tone}>{children}</span>;
