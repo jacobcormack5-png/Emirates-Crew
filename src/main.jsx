@@ -1563,10 +1563,13 @@ function Operations({
     );
     return `Claimed by ${member?.rp_name || member?.discord_username || "another dispatcher"}`;
   };
+  const [cancelling, setCancelling] = useState(null);
   const cancelFlight = async (f) => {
-    if (!canSchedule || !window.confirm("Cancel " + f.code + " on " + f.date + " at " + f.time + "? This removes the Discord event and issues no pay.")) return;
+    if (cancelling !== null || !canSchedule || !window.confirm("Cancel " + f.code + " on " + f.date + " at " + f.time + "? This removes the Discord event and issues no pay.")) return;
+    setCancelling(f.id);
     const {error} = await supabase.from("flights").update({status:"cancelled"})
       .eq("id", f.id).in("status",["scheduled","boarding"]).select("id").single();
+    setCancelling(null);
     if (error) return notify("Could not cancel the flight. Refresh and check your scheduling access.");
     setFlights(current => current.filter(item => item.id !== f.id));
     notify("Flight cancelled. Discord event removal queued.");
@@ -1672,10 +1675,10 @@ function Operations({
                 {f.claim?.claimed_by === userId ? "Release claim" : "Claim flight"}
               </button>
               {canSchedule && (
-                <button className="secondary" onClick={() => cancelFlight(f)}>Cancel flight</button>
+                <button className="secondary" disabled={cancelling !== null} onClick={() => cancelFlight(f)}>{cancelling === f.id ? "Cancelling…" : "Cancel flight"}</button>
               )}
               {canSchedule && (
-                <button className="end-flight" onClick={() => end(f)}>
+                <button className="end-flight" disabled={cancelling === f.id} onClick={() => end(f)}>
                   <PlaneTakeoff /> End flight
                 </button>
               )}
