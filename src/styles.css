@@ -32,6 +32,7 @@ body {
 .auth-loading,
 .auth-gate {
   min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
   place-items: center;
   padding: 32px;
@@ -412,7 +413,7 @@ nav svg {
   border-radius: 50%;
   box-shadow: 0 0 0 4px #77e6a525;
 }
-main {
+.app > main {
   margin-left: 270px;
   padding: 0 34px 50px;
   max-width: 1800px;
@@ -1176,7 +1177,7 @@ header h1 {
   .menu {
     place-items: center;
   }
-  main {
+  .app > main {
     margin-left: 0;
     padding: 0 16px 35px;
   }
