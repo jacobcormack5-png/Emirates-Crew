@@ -81,6 +81,8 @@ async function syncRoles(request, response) {
       !Array.isArray(data?.roles) || !data.roles.every(name => typeof name === "string")) {
     const status = upstream?.status;
     console.warn("Emirates Core role lookup", status || "unreachable");
+    if (status === 404 && data?.message === "Application not found")
+      return response.status(502).json({ error: "Railway could not find Emirates Core. Ask an admin to update EMIRATES_BOT_URL in Vercel." });
     if (status === 500 && data?.error === "Sync failed")
       return response.status(500).json({ error: "Emirates Core could not save roles to the crew database." });
     if (status === 401 || status === 403)
