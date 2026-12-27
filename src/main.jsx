@@ -1589,18 +1589,39 @@ function Operations({
     setFlights(current => current.filter(item => item.id !== f.id));
     notify("Flight cancelled. Discord event removal queued.");
   };
-  const end = async (f) => {
-    const attended = Object.values(f.assignments || {}).includes("Jakele7");
-    const { error } = await supabase.from("flights").delete().eq("id", f.id);
-    if (error) return notify(error.message);
-    setFlights(flights.filter((x) => x.id !== f.id));
-    if (attended) setBalance(balance + 20);
-    notify(
-      attended
-        ? "Flight ended — R$20 paid to Jakele7"
-        : "Flight ended — no attendance payout",
-    );
+  const [review,setReview] = useState(null);
+  const [marks,setMarks] = useState({});
+  const [saving,setSaving] = useState(false);
+  const [logs,setLogs] = useState([]);
+  const [logError,setLogError] = useState(false);
+  useEffect(()=>{
+    if (!canSchedule) return;
+    let live=true;
+    supabase.from("attendance_logs").select("*").order("recorded_at",{ascending:false}).then(({data,error})=>{
+      if (live) {setLogs(data || []);setLogError(Boolean(error));}
+    });
+    return ()=>{live=false};
+  },[canSchedule,flights]);
+  const end = async flight => {
+    setSaving(true);
+    const {data,error}=await supabase.rpc("flight_attendance",{fid:flight.id});
+    setSaving(false);
+    if(error) return notify(error.message);
+    setMarks({});
+    setReview({flight,roster:data});
   };
+  const finish = async () => {
+    if(saving || !review) return;
+    setSaving(true);
+    const {data,error}=await supabase.rpc("flight_attendance",{fid:review.flight.id,marks});
+    setSaving(false);
+    if(error) return notify(error.message);
+    if(data.some(row=>row.user_id===userId && row.present)) setBalance(old=>old+20);
+    setFlights(current=>current.filter(row=>row.id!==review.flight.id));
+    setReview(null);
+    notify("Flight ended · Attendance saved for "+data.length+" crew");
+  };
+  const present=Object.values(marks).filter(Boolean).length;
   return (
     <div className={`admin-grid operations-grid ${canSchedule ? "" : "claims-only"}`}>
       {canSchedule && (
@@ -1674,7 +1695,7 @@ function Operations({
               <strong>{f.code}</strong>
               <span>
                 {f.origin} → {f.destination} ·{" "}
-                {Object.keys(f.assignments || {}).length} attending
+                {Object.keys(f.assignments || {}).length} allocated
                 {" · "}{claimedBy(f)}
               </span>
             </div>
@@ -1693,7 +1714,7 @@ function Operations({
                 <button className="secondary" disabled={cancelling !== null} onClick={() => cancelFlight(f)}>{cancelling === f.id ? "Cancelling…" : "Cancel flight"}</button>
               )}
               {canSchedule && (
-                <button className="end-flight" disabled={cancelling === f.id} onClick={() => end(f)}>
+                <button className="end-flight" disabled={saving || cancelling !== null} onClick={() => end(f)}>
                   <PlaneTakeoff /> End flight
                 </button>
               )}
@@ -1701,6 +1722,32 @@ function Operations({
           </div>
         ))}
       </AdminList>
+      {canSchedule && <section className="panel admin-list" style={{gridColumn:"1 / -1"}}>
+        <div className="section-title"><h3>Attendance logs</h3><Chip>{logs.length} flights</Chip></div>
+        {logError ? <p>Could not load attendance logs.</p> : !logs.length && <p>No completed flights recorded yet.</p>}
+        {logs.map(log=><details key={log.flight_id} style={{padding:"16px 0",borderBottom:"1px solid var(--line)"}}>
+          <summary style={{cursor:"pointer"}}>{log.code} · {new Date(log.departure_at).toLocaleString("en-GB")} · {log.roster.filter(row=>row.present).length}/{log.roster.length} present</summary>
+          {log.roster.map(row=><div className="manage-row" key={row.id}><div><strong>{row.name} {row.username && "@"+row.username}</strong><span>{row.role}</span></div><strong>{row.present?"Present · R$20":"Absent · R$0"}</strong></div>)}
+          {!log.roster.length && <p>No crew allocated.</p>}
+        </details>)}
+      </section>}
+      {canSchedule && review && <div className="modal-backdrop">
+        <section role="dialog" aria-modal="true" aria-label="Flight attendance" className="panel profile-modal" style={{maxHeight:"90dvh",overflowY:"auto"}}>
+          <div className="modal-head"><div><p className="eyebrow">END FLIGHT · {review.flight.code}</p><h2>Attendance log</h2></div>
+            <button aria-label="Close attendance" style={{color:"inherit"}} disabled={saving} onClick={()=>setReview(null)}><X /></button>
+          </div>
+          <p>{review.flight.origin} → {review.flight.destination} · {review.flight.date} · {review.flight.time}</p>
+          <p>{review.roster.length?"Mark every allocated crew member. Only those present earn R$20.":"No crew allocated. Ending this flight will issue no pay."}</p>
+          {review.roster.map(row=><div className="manage-row" key={row.id} style={{gap:12,flexWrap:"wrap"}}>
+            <div style={{overflowWrap:"anywhere"}}><strong>{row.name}</strong><span>{row.role} · {row.username ? "@"+row.username : row.user_id.slice(0,8)}</span></div>
+            <label className="field"><select aria-label={"Attendance for "+row.name+" "+row.role} disabled={saving} value={marks[row.id]===undefined?"":String(marks[row.id])} onChange={e=>setMarks({...marks,[row.id]:e.target.value==="true"})}>
+              <option value="" disabled>Choose status</option><option value="true">Present</option><option value="false">Absent</option>
+            </select></label>
+          </div>)}
+          <p style={{margin:"18px 0"}}>{present} present · {Object.keys(marks).length-present} absent · R${present*20} total</p>
+          <button className="primary" style={{width:"100%"}} disabled={saving || Object.keys(marks).length!==review.roster.length} onClick={finish}>{saving?"Saving…":"Save attendance and end flight"}</button>
+        </section>
+      </div>}
     </div>
   );
 }
