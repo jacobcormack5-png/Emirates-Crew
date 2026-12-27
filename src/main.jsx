@@ -184,7 +184,43 @@ function App() {
       </div>
     );
   if (!session) return <Landing />;
-  return <PortalApp session={session} />;
+  return <AccessGate key={session.user.id} session={session} />;
+}
+
+function AccessGate({session}) {
+  const [status,setStatus] = useState("checking");
+  const [retry,setRetry] = useState(0);
+  useEffect(() => {
+    let alive = true, busy = false;
+    const check = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const id = session.user.identities?.find(i=>i.provider==="discord")?.id;
+        if (!id) throw Error("Missing Discord identity");
+        const res = await fetch("/api/roles?access=1&discordId="+encodeURIComponent(id),{
+          headers:{authorization:"Bearer "+session.access_token},cache:"no-store",signal:AbortSignal.timeout(22000)
+        });
+        const data = await res.json();
+        if (alive) setStatus(data.suspended ? "suspended" : res.ok && data.allowed ? "allowed" : "error");
+      } catch { if (alive) setStatus("error"); }
+      finally { busy = false; }
+    };
+    const focus = () => { if (!document.hidden) void check(); };
+    void check();
+    const timer = setInterval(check,30000);
+    document.addEventListener("visibilitychange",focus);
+    return () => {alive=false;clearInterval(timer);document.removeEventListener("visibilitychange",focus);};
+  },[session.access_token,retry]);
+  if (status==="checking") return <SessionLoader />;
+  if (status==="allowed") return <PortalApp session={session} />;
+  return <main className="auth-gate"><section className="callback-error">
+    <ShieldAlert size={42} />
+    <h1>{status==="suspended" ? "Access suspended" : "Unable to verify access"}</h1>
+    <p>{status==="suspended" ? "You can return when your suspension ends and the Suspended role is removed." : "We couldn’t check your Discord membership. Please try again."}</p>
+    <button className="primary" onClick={()=>{setStatus("checking");setRetry(n=>n+1)}}>Check again</button>
+    <button style={{color:"inherit",margin:16}} onClick={()=>supabase.auth.signOut()}>Log out</button>
+  </section></main>;
 }
 
 function Landing() {
@@ -388,6 +424,7 @@ function PortalApp({ session }) {
           id: item.id,
           type: item.action_type[0].toUpperCase() + item.action_type.slice(1),
           reason: item.reason,
+          period: item.starts_on && item.ends_on ? item.starts_on+" – "+item.ends_on : "",
           date: new Date(item.created_at).toLocaleDateString("en-GB"),
           issuer: "Emirates Management",
         })),
@@ -1692,9 +1729,12 @@ function Operations({
 function Disciplinary({ items, setItems, notify, userId, crewMembers }) {
   const [type, setType] = useState("Warning"),
     [reason, setReason] = useState(""),
+    [start,setStart] = useState(""),
+    [end,setEnd] = useState(""),
     [selectedUserId, setSelectedUserId] = useState(userId);
   const issue = async (e) => {
     e.preventDefault();
+    if (type==="Suspension" && (!start || !end || end<start)) return notify("Enter both dates with the end on or after the start.");
     if (!reason.trim()) return notify("Add a reason before issuing");
     if (!selectedUserId) return notify("Choose a crew member");
     const selectedMember = crewMembers.find(
@@ -1702,6 +1742,7 @@ function Disciplinary({ items, setItems, notify, userId, crewMembers }) {
     );
     const record = {
       id: Date.now(),
+      period: type==="Suspension" ? start+" – "+end : "",
       type,
       reason,
       date: new Date().toLocaleDateString("en-GB"),
@@ -1714,6 +1755,7 @@ function Disciplinary({ items, setItems, notify, userId, crewMembers }) {
           user_id: selectedUserId,
           issued_by: userId,
           action_type: type.toLowerCase(),
+          ...(type==="Suspension" ? {starts_on:start,ends_on:end} : {}),
           reason: reason.trim(),
         })
         .select("id,created_at")
@@ -1728,6 +1770,7 @@ function Disciplinary({ items, setItems, notify, userId, crewMembers }) {
         },
       ]);
       setReason("");
+      setStart(""); setEnd("");
       notify(
         `${type} issued to ${selectedMember?.rp_name || "crew member"} and queued for Discord`,
       );
@@ -1767,6 +1810,13 @@ function Disciplinary({ items, setItems, notify, userId, crewMembers }) {
             <option>Suspension</option>
           </select>
         </label>
+        {type==="Suspension" && <>
+          <div className="form-row">
+            <label className="field"><span>Start date *</span><input required type="date" value={start} onChange={e=>setStart(e.target.value)} /></label>
+            <label className="field"><span>End date *</span><input required type="date" min={start} value={end} onChange={e=>setEnd(e.target.value)} /></label>
+          </div>
+          <small>Both dates are required. Access is blocked through the end date, UK time.</small>
+        </>}
         <label className="field">
           <span>Reason</span>
           <textarea
@@ -1788,7 +1838,7 @@ function Disciplinary({ items, setItems, notify, userId, crewMembers }) {
           <ManageRow
             key={x.id}
             title={x.type}
-            sub={`${x.reason} · ${x.date}`}
+            sub={`${x.reason} · ${x.period || x.date}`}
             onDelete={() => {
               void (async () => {
                 const { error } = await supabase
@@ -2007,7 +2057,7 @@ function CaseCard({ item }) {
       <ShieldAlert />
       <div>
         <Chip>{item.type}</Chip>
-        <h3>{item.reason}</h3>
+        <h3>{item.reason}</h3>{item.period && <p>{item.period}</p>}
         <p>
           Issued {item.date} by {item.issuer}
         </p>
