@@ -2372,3 +2372,29 @@ header h1 {
   .debug-panel { padding: 16px; }
   .debug-details > div { gap: 8px; }
 }
+
+/* Flight bidding and dispatcher review */
+.bid-panel { padding: 20px; display: grid; gap: 14px; min-width: 0; }
+.bid-toolbar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; }
+.bid-toolbar h3 { margin:0; font-size:16px; }
+.bid-toolbar p, .bid-muted, .bid-row span { color:var(--muted); font-size:12px; line-height:1.5; }
+.bid-toolbar p { margin:5px 0 0; }
+.bid-status { display:flex; align-items:center; flex-wrap:wrap; gap:10px; font-size:13px; border:1px solid var(--line); border-radius:10px; padding:12px; }
+.bid-status span { color:var(--muted); }
+.bid-row { display:flex; align-items:center; justify-content:space-between; gap:12px; border-bottom:1px solid var(--line); padding:10px 0; }
+.bid-row > div:first-child { min-width:0; display:grid; gap:3px; overflow-wrap:anywhere; }
+.bid-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
+.bid-actions button, .bid-toolbar button, .bid-reviewed button { min-height:36px; display:inline-flex; align-items:center; justify-content:center; gap:6px; }
+.bid-pill { padding:4px 8px; border:1px solid var(--line); border-radius:8px; white-space:nowrap; }
+.bid-pill.accepted { color:#8ad5a1; }
+.app[data-theme="light"] .bid-pill.accepted { color:#21643c; }
+.bid-error { color:#f28d96; font-size:13px; overflow-wrap:anywhere; }
+.app[data-theme="light"] .bid-error { color:#920014; }
+.bid-reviewed h4 { margin:8px 0; }
+.bid-modal { max-height:90dvh; overflow-y:auto; width:min(720px,95vw); }
+.bid-modal .bid-panel { padding:0; }
+@media(max-width:650px) {
+  .bid-panel { padding:14px; }
+  .bid-row { align-items:flex-start; flex-wrap:wrap; }
+  .bid-actions { width:100%; justify-content:flex-start; }
+}

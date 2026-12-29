@@ -38,6 +38,7 @@ import {
 import "./styles.css";
 import { getAbsenceStats } from "./absenceStats.js";
 import RoleCatalog from "./RoleCatalog.jsx";
+import FlightBidPanel from "./FlightBidPanel.jsx";
 import { supabase, supabaseConfigured } from "./supabase";
 
 async function fetchDiscordRoles(discordId) {
@@ -60,7 +61,7 @@ async function fetchDiscordRoles(discordId) {
 
 const nav = [
   ["Dashboard", LayoutDashboard],
-  ["Allocations", CalendarDays],
+  ["Flight Bidding", CalendarDays],
   ["Absence", Palmtree],
   ["Records", FolderClosed],
   ["Documentation", FileText],
@@ -89,9 +90,11 @@ const portalPermissions = [
   "Review absences",
   "Manage discipline",
   "View debug dashboard",
+  "Submit flight bids",
+  "Manage flight bids",
 ];
 const pagePermissions = {
-  Allocations: "View allocations",
+  "Flight Bidding": "View allocations",
   Absence: "Submit absence",
   Records: "View records",
   Documentation: "View documentation",
@@ -425,6 +428,7 @@ function PortalApp({ session }) {
           }),
           aircraft: flight.aircraft,
           claim: flight.flight_claims?.[0] || null,
+          myAllocation: (flight.flight_allocations || []).some(a => a.user_id === session.user.id),
           assignments: Object.fromEntries(
             (flight.flight_allocations || []).map((a) => [
               `${a.duty_role}:${a.slot_number - 1}`,
@@ -657,7 +661,7 @@ function Dashboard({
   discipline,
 }) {
   const completed = balance / 20,
-    upcoming = flights;
+    upcoming = flights.filter(flight => flight.myAllocation);
   return (
     <div className="dashboard">
       <section className="hero">
@@ -686,9 +690,9 @@ function Dashboard({
         />
         <Quick
           n={flights.length}
-          label="Open allocations"
-          action="Browse flights"
-          onClick={() => go("Allocations")}
+          label="Flights open for bidding"
+          action="Browse bids"
+          onClick={() => go("Flight Bidding")}
         />
         <Quick
           n={discipline.length}
@@ -729,13 +733,13 @@ function Dashboard({
               <p>
                 {upcoming[0].origin} → {upcoming[0].destination}
               </p>
-              <button onClick={() => go("Allocations")}>View allocation</button>
+              <button onClick={() => go("Flight Bidding")}>View allocation</button>
             </>
           ) : (
             <>
               <h3>No allocated flights</h3>
               <p>You haven’t been allocated to any open flights.</p>
-              <button onClick={() => go("Allocations")}>
+              <button onClick={() => go("Flight Bidding")}>
                 Browse current flights
               </button>
             </>
@@ -788,7 +792,7 @@ function Dashboard({
           ) : (
             <div className="mini-empty">No upcoming flights scheduled.</div>
           )}
-          <button onClick={() => go("Allocations")}>
+          <button onClick={() => go("Flight Bidding")}>
             View all flights <ChevronRight />
           </button>
         </section>
@@ -811,9 +815,9 @@ function Quick({ n, label, action, onClick }) {
   );
 }
 const pageInfo = {
-  Allocations: [
-    "Flight allocations",
-    "Browse open sectors and manage your upcoming duties.",
+  "Flight Bidding": [
+    "Flight bidding",
+    "Request preferred duties. Your position is confirmed once the flight dispatcher approves your bid.",
   ],
   Absence: ["Time away", "Submit and track leave or absence requests."],
   "Absence Review": [
@@ -856,14 +860,14 @@ function Page(p) {
           <span>{sub}</span>
         </div>
       </div>
-      {p.name === "Allocations" && (
-        <Allocations
+      {p.name === "Flight Bidding" && (
+        (p.portalRole === "admin" || p.accessPermissions.includes("View allocations")) ? <Allocations
           flights={p.flights}
           setFlights={p.setFlights}
           notify={p.notify}
           userId={p.userId}
           rpName={p.rpName}
-        />
+        /> : <Empty icon={ShieldAlert} title="Access restricted" text="View allocations permission is required." />
       )}{" "}
       {p.name === "Absence" && (
         <Absence
@@ -923,44 +927,6 @@ function Allocations({ flights, setFlights, notify, userId, rpName }) {
       .toLowerCase()
       .includes(query.toLowerCase()),
   );
-  const take = async (flight, role, slot) => {
-    const current = Object.entries(flight.assignments || {}).find(
-      ([, name]) => name === rpName,
-    );
-    const key = `${role}:${slot}`;
-    if (current && current[0] !== key)
-      return notify(
-        `Leave ${current[0].split(":")[0]} before choosing another role`,
-      );
-    const assignments = { ...(flight.assignments || {}) };
-    if (assignments[key] === rpName) {
-      const { error } = await supabase
-        .from("flight_allocations")
-        .delete()
-        .eq("flight_id", flight.id)
-        .eq("user_id", userId);
-      if (error) return notify(error.message);
-      delete assignments[key];
-      notify(`Left ${role}`);
-    } else {
-      const dutyGroup = dutyGroups.find((group) =>
-        group.roles.some(([name]) => name === role),
-      )?.title;
-      const { error } = await supabase.from("flight_allocations").insert({
-        flight_id: flight.id,
-        user_id: userId,
-        duty_group: dutyGroup,
-        duty_role: role,
-        slot_number: slot + 1,
-      });
-      if (error) return notify(error.message);
-      assignments[key] = rpName;
-      notify(`Joined ${role}`);
-    }
-    setFlights(
-      flights.map((f) => (f.id === flight.id ? { ...f, assignments } : f)),
-    );
-  };
   return (
     <>
       <div className="filters">
@@ -1004,52 +970,12 @@ function Allocations({ flights, setFlights, notify, userId, rpName }) {
                   <strong>{f.aircraft}</strong>
                 </div>
                 <Chip>
-                  {Object.keys(f.assignments || {}).length}/25 STAFFED
+                  {Object.keys(f.assignments || {}).length}/{dutyGroups.reduce((sum,g)=>sum+g.roles.reduce((n,[,count])=>n+count,0),0)} STAFFED
                 </Chip>
                 <ChevronRight className={open === f.id ? "rotated" : ""} />
               </button>
               {open === f.id && (
-                <div className="duty-board">
-                  {dutyGroups.map((group) => (
-                    <div className="duty-group" key={group.title}>
-                      <h3>{group.title}</h3>
-                      {group.roles.map(([role, count]) => {
-                        const filled = Array.from(
-                          { length: count },
-                          (_, i) => (f.assignments || {})[`${role}:${i}`],
-                        ).filter(Boolean).length;
-                        return (
-                          <div className="duty-role" key={role}>
-                            <div className="duty-role-title">
-                              <strong>
-                                {role} ({filled}/{count})
-                              </strong>
-                            </div>
-                            <div className="slots">
-                              {Array.from({ length: count }, (_, i) => {
-                                const occupant = (f.assignments || {})[
-                                  `${role}:${i}`
-                                ];
-                                return (
-                                  <button
-                                    key={i}
-                                    className={occupant ? "occupied" : ""}
-                                    onClick={() => take(f, role, i)}
-                                    disabled={
-                                      !!occupant && occupant !== rpName
-                                    }
-                                  >
-                                    {occupant || "Open position"}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ))}
-                </div>
+                <FlightBidPanel key={f.id} flight={f} userId={userId} dutyGroups={dutyGroups} setFlights={setFlights} notify={notify} />
               )}
             </section>
           ))}
@@ -1057,8 +983,8 @@ function Allocations({ flights, setFlights, notify, userId, rpName }) {
       ) : (
         <Empty
           icon={Plane}
-          title="No flight allocations"
-          text="Flights assigned or opened by Operations will appear here."
+          title="No flights open for bidding"
+          text="Scheduled flights will appear here."
         />
       )}
     </>
@@ -1544,8 +1470,10 @@ function Operations({
 }) {
   const canSchedule =
     portalRole === "admin" || accessPermissions.includes("Schedule flights");
-  const canClaim =
-    canSchedule || accessPermissions.includes("Claim flights");
+  const canManageBids = portalRole === "admin" || accessPermissions.includes("Manage flight bids");
+  const canClaim = (portalRole === "admin" || accessPermissions.includes("Claim flights")) && canManageBids;
+  const [bidFlightId,setBidFlightId]=useState(null);
+  const bidFlight=flights.find(f=>f.id===bidFlightId);
   const [form, setForm] = useState({
     code: "",
     origin: "Dubai",
@@ -1587,6 +1515,7 @@ function Operations({
         }),
         aircraft: data.aircraft,
         claim: null,
+        myAllocation: false,
         assignments: {},
       },
     ]);
@@ -1594,17 +1523,17 @@ function Operations({
     notify("Flight scheduled successfully");
   };
   const toggleClaim = async (flight) => {
-    if (!canClaim) return notify("Your role cannot claim flights");
     if (flight.claim) {
       if (flight.claim.claimed_by !== userId && !canSchedule)
         return notify(
           "This flight has already been claimed by another dispatcher",
         );
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from("flight_claims")
         .delete()
-        .eq("flight_id", flight.id);
-      if (error) return notify(error.message);
+        .eq("flight_id", flight.id)
+        .eq("claimed_by", flight.claim.claimed_by).select("flight_id").maybeSingle();
+      if (error || !data) return notify(error?.message || "This flight claim changed. Refresh the page.");
       setFlights(
         flights.map((item) =>
           item.id === flight.id ? { ...item, claim: null } : item,
@@ -1612,6 +1541,7 @@ function Operations({
       );
       return notify("Flight claim released");
     }
+    if (!canClaim) return notify("Claim flights and Manage flight bids permissions are required.");
     const claim = {
       flight_id: flight.id,
       claimed_by: userId,
@@ -1768,13 +1698,12 @@ function Operations({
               <button
                 className="secondary"
                 onClick={() => toggleClaim(f)}
-                disabled={Boolean(
-                  f.claim && f.claim.claimed_by !== userId && !canSchedule,
-                )}
+                disabled={f.claim ? f.claim.claimed_by !== userId && !canSchedule : !canClaim}
               >
                 <ClipboardCheck />
-                {f.claim?.claimed_by === userId ? "Release claim" : "Claim flight"}
+                {f.claim ? "Release claim" : "Claim flight"}
               </button>
+              {f.claim?.claimed_by === userId && canManageBids && <button className="primary" onClick={()=>setBidFlightId(f.id)}><ClipboardCheck/> Review bids</button>}
               {canSchedule && (
                 <button className="secondary" disabled={cancelling !== null} onClick={() => cancelFlight(f)}>{cancelling === f.id ? "Cancelling…" : "Cancel flight"}</button>
               )}
@@ -1796,6 +1725,14 @@ function Operations({
           {!log.roster.length && <p>No crew allocated.</p>}
         </details>)}
       </section>}
+      {bidFlight && <div className="modal-backdrop">
+        <section role="dialog" aria-modal="true" aria-label="Review flight bids" className="panel profile-modal bid-modal">
+          <div className="modal-head"><div><p className="eyebrow">{bidFlight.code} · {bidFlight.origin} → {bidFlight.destination}</p><h2>Review flight bids</h2></div>
+            <button aria-label="Close bid review" onClick={()=>setBidFlightId(null)}><X/></button>
+          </div>
+          <FlightBidPanel key={bidFlight.id} flight={bidFlight} mode="review" userId={userId} dutyGroups={dutyGroups} setFlights={setFlights} notify={notify}/>
+        </section>
+      </div>}
       {canSchedule && review && <div className="modal-backdrop">
         <section role="dialog" aria-modal="true" aria-label="Flight attendance" className="panel profile-modal" style={{maxHeight:"90dvh",overflowY:"auto"}}>
           <div className="modal-head"><div><p className="eyebrow">END FLIGHT · {review.flight.code}</p><h2>Attendance log</h2></div>
