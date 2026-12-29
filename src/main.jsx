@@ -72,7 +72,6 @@ const managementPages = new Set([
   "Absence Review",
   "Operations",
   "Disciplinary",
-  "Portal Management",
 ]);
 const portalPermissions = [
   "View allocations",
@@ -497,7 +496,7 @@ function PortalApp({ session }) {
         <nav>
           {visibleNav.map(([n, I], index) => (
             <React.Fragment key={n}>
-              {index === managementStart && (
+              {(index === managementStart || n === "Portal Management") && (
                 <div className="nav-divider" aria-hidden="true" />
               )}
               <button
