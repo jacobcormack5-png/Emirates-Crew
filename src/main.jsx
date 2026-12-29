@@ -32,6 +32,8 @@ import {
   LogOut,
   Sun,
   Moon,
+  Terminal,
+  Database,
 } from "lucide-react";
 import "./styles.css";
 import { getAbsenceStats } from "./absenceStats.js";
@@ -67,6 +69,7 @@ const nav = [
   ["Operations", PlaneTakeoff],
   ["Disciplinary", ShieldAlert],
   ["Portal Management", Settings2],
+  ["Debug", Terminal],
 ];
 const managementPages = new Set([
   "Absence Review",
@@ -95,6 +98,25 @@ const pagePermissions = {
   "Absence Review": "Review absences",
   Disciplinary: "Manage discipline",
 };
+function getVisibleNav(portalRole, accessPermissions) {
+  const canEdit = ["admin", "operations"].includes(portalRole) || accessPermissions.includes("Manage documents");
+  const canPublish = ["admin", "operations"].includes(portalRole) || accessPermissions.includes("Create vacancies");
+  return nav.filter(([n]) => {
+    if (n === "Portal Management" || n === "Debug") return portalRole === "admin";
+    if (n === "Dashboard") return true;
+    if (portalRole === "admin") return true;
+    if (n === "Documentation" && canEdit) return true;
+    if (n === "Vacancies" && canPublish) return true;
+    if (n === "Operations")
+      return (
+        accessPermissions.includes("Claim flights") ||
+        accessPermissions.includes("Schedule flights")
+      );
+    if (n === "Absence Review" && portalRole === "operations") return true;
+    if (n === "Disciplinary" && portalRole === "discipline") return true;
+    return accessPermissions.includes(pagePermissions[n]);
+  });
+}
 const dutyGroups = [
   {
     title: "Supervisory Duties",
@@ -309,6 +331,7 @@ function PortalApp({ session }) {
     [rankName, setRankName] = useState("Crew Member"),
     [discordId, setDiscordId] = useState(""),
     [discordRoles, setDiscordRoles] = useState([]),
+    [roleLookup, setRoleLookup] = useState("Not checked"),
     [portalRole, setPortalRole] = useState("crew"),
     [accessPermissions, setAccessPermissions] = useState([]),
     [crewMembers, setCrewMembers] = useState([]);
@@ -378,7 +401,9 @@ function PortalApp({ session }) {
         setAccessPermissions(assignedPortalRole?.permissions || []);
         setBalance(profile.total_pay || 0);
         if (memberId) {
+          setRoleLookup("Checking");
           const roleData = await fetchDiscordRoles(memberId).catch(() => null);
+          setRoleLookup(roleData ? "Verified at sign-in" : "Lookup failed — saved roles shown");
           if (roleData) {
             setDiscordRoles(roleData.roles || []);
             setRankName(roleData.primaryRole || "Crew Member");
@@ -462,21 +487,7 @@ function PortalApp({ session }) {
     }
     return () => { current = false; };
   }, [page, session.user.id, canPublish]);
-  const visibleNav = nav.filter(([n]) => {
-    if (n === "Portal Management") return portalRole === "admin";
-    if (n === "Dashboard") return true;
-    if (portalRole === "admin") return true;
-    if (n === "Documentation" && canEdit) return true;
-    if (n === "Vacancies" && canPublish) return true;
-    if (n === "Operations")
-      return (
-        accessPermissions.includes("Claim flights") ||
-        accessPermissions.includes("Schedule flights")
-      );
-    if (n === "Absence Review" && portalRole === "operations") return true;
-    if (n === "Disciplinary" && portalRole === "discipline") return true;
-    return accessPermissions.includes(pagePermissions[n]);
-  });
+  const visibleNav = getVisibleNav(portalRole, accessPermissions);
   const managementStart = visibleNav.findIndex(([name]) =>
     managementPages.has(name),
   );
@@ -499,6 +510,7 @@ function PortalApp({ session }) {
               {(index === managementStart || n === "Portal Management") && (
                 <div className="nav-divider" aria-hidden="true" />
               )}
+              {n === "Portal Management" && <span className="nav-category">Administration</span>}
               <button
                 className={page === n ? "active" : ""}
                 onClick={() => {
@@ -571,6 +583,8 @@ function PortalApp({ session }) {
             absence={absence}
             discipline={discipline}
           />
+        ) : page === "Debug" ? (
+          portalRole === "admin" ? <DebugPage session={session} context={{ rpName, rankName, discordId, discordRoles, roleLookup, portalRole, accessPermissions }} /> : <div className="page"><Empty icon={ShieldAlert} title="Access restricted" text="Administrator access is required." /></div>
         ) : (
           <Page
             docsProps={{documents,setDocuments,canEdit,error:docError}}
@@ -1929,6 +1943,105 @@ function Disciplinary({ items, setItems, notify, userId, crewMembers }) {
     </div>
   );
 }
+function DebugPage({ session, context }) {
+  const [snapshot, setSnapshot] = useState(null);
+  const [error, setError] = useState("");
+  const [revision, setRevision] = useState(0);
+  const [preview, setPreview] = useState("current");
+  useEffect(() => {
+    let active = true;
+    setSnapshot(null);
+    setError("");
+    async function check() {
+      const { data: auth, error: authError } = await supabase.auth.getUser();
+      if (authError || auth?.user?.id !== session.user.id) throw Error("Your session could not be verified. Please sign in again.");
+      const { data: profile, error: profileError } = await supabase.from("crew_profiles")
+        .select("id,rp_name,rank_name,discord_id,discord_username,discord_roles,portal_role,portal_role_id")
+        .eq("id", auth.user.id).single();
+      if (profileError || !profile) throw Error("Your crew profile could not be loaded.");
+      if (profile.portal_role !== "admin") throw Error("Administrator access is required.");
+      const { data: access, error: accessError } = await supabase.rpc("crew_access");
+      if (accessError || access !== "allowed") throw Error("Crew access could not be verified.");
+      const { data: catalog, error: catalogError } = await supabase.from("portal_roles").select("id,name,permissions").order("name");
+      if (!active) return;
+      setSnapshot({
+        profile, catalog: catalog || [], catalogError: Boolean(catalogError),
+        provider: auth.user.app_metadata?.provider || auth.user.identities?.[0]?.provider || "Unknown",
+        checked: new Date(),
+      });
+    }
+    check().catch(e => { if (active) setError(e.message || "Diagnostics could not be loaded."); });
+    return () => { active = false; };
+  }, [session.user.id, revision]);
+
+  const db = snapshot?.profile;
+  const dbRoles = Array.isArray(db?.discord_roles) ? db.discord_roles : [];
+  const cachedRoles = Array.isArray(context.discordRoles) ? context.discordRoles : [];
+  const sameRoles = JSON.stringify([...new Set(dbRoles)].sort()) === JSON.stringify([...new Set(cachedRoles)].sort());
+  const assigned = snapshot?.catalog.find(role => String(role.id) === String(db?.portal_role_id));
+  const selected = snapshot?.catalog.find(role => "catalog:" + role.id === preview);
+  const builtIns = ["admin", "operations", "discipline", "crew"];
+  const simulatedRole = preview === "current" ? context.portalRole : builtIns.includes(preview) ? preview : "crew";
+  const simulatedPermissions = preview === "current" ? context.accessPermissions : selected?.permissions || [];
+  const availablePages = getVisibleNav(simulatedRole, simulatedPermissions).map(([name]) => name);
+  const effectivePermissions = Array.isArray(simulatedPermissions) ? simulatedPermissions : [];
+  const identityId = session.user.identities?.find(identity => identity.provider === "discord")?.id;
+  const display = value => value === null || value === undefined || value === "" ? "Not set" : String(value);
+  const details = rows => <dl className="debug-details">{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{display(value)}</dd></div>)}</dl>;
+  const badges = values => <div className="debug-badges">{values.length ? values.map(value => <span key={value} className="debug-badge">{value}</span>) : <span className="debug-muted">None</span>}</div>;
+  const heading = (Icon, title) => <h3 className="debug-heading"><Icon size={18} />{title}</h3>;
+
+  return <div className="page debug-page">
+    <div className="page-intro debug-intro">
+      <div><p>ADMINISTRATION</p><h2>Debug dashboard</h2><span>Account, role synchronisation and portal diagnostics.</span></div>
+      <button className="primary" disabled={!snapshot && !error} onClick={() => setRevision(r => r + 1)}><RefreshCw size={15} /> Refresh diagnostics</button>
+    </div>
+    {error ? <section className="panel debug-panel" role="alert">{heading(ShieldAlert, "Diagnostics unavailable")}<p className="debug-muted">{error}</p></section>
+      : !snapshot ? <section className="panel debug-panel" role="status">Checking session and database…</section>
+      : <>
+        <div className="debug-grid">
+          <section className="panel debug-panel">
+            {heading(UserCircle, "Authentication")}
+            {details([["Session", "Verified"], ["Provider", snapshot.provider], ["User ID", session.user.id], ["Linked Discord ID", identityId], ["Crew access", "Allowed"]])}
+          </section>
+          <section className="panel debug-panel">
+            {heading(ShieldCheck, "Current portal context")}
+            {details([["Display name", context.rpName], ["Rank", context.rankName], ["Portal access", context.portalRole], ["Discord ID", context.discordId], ["Role lookup", context.roleLookup]])}
+            <p className="debug-muted">Discord roles ({cachedRoles.length})</p>{badges(cachedRoles)}
+          </section>
+        </div>
+        <section className="panel debug-panel">
+          {heading(Database, "Database state")}
+          <div className="debug-grid">
+            {details([["Profile ID", db.id], ["RP name", db.rp_name], ["Discord username", db.discord_username], ["Discord ID", db.discord_id]])}
+            {details([["Rank", db.rank_name], ["Portal access", db.portal_role], ["Assigned role", assigned?.name || (db.portal_role_id ? "Role #" + db.portal_role_id : null)], ["Role catalogue", snapshot.catalogError ? "Unavailable" : snapshot.catalog.length + " roles"]])}
+          </div>
+          <p className="debug-muted">Stored Discord roles ({dbRoles.length})</p>{badges(dbRoles)}
+          <div className="debug-status" role="status">
+            <Chip tone={sameRoles ? "green" : ""}>{sameRoles ? "Roles match" : "Role mismatch"}</Chip>
+            <Chip tone={String(identityId) === String(db.discord_id) && identityId ? "green" : ""}>{identityId && String(identityId) === String(db.discord_id) ? "Discord ID matches" : "Check linked Discord ID"}</Chip>
+            <Chip tone={db.portal_role === context.portalRole ? "green" : ""}>{db.portal_role === context.portalRole ? "Access matches" : "Access mismatch"}</Chip>
+          </div>
+          <p className="debug-muted">Last checked: {snapshot.checked.toLocaleString("en-GB")} · Read-only snapshot</p>
+        </section>
+        <section className="panel debug-panel">
+          {heading(SlidersHorizontal, "Role view simulator")}
+          <p className="debug-muted">Preview sidebar visibility and permissions without impersonating another user or changing your access.</p>
+          <label className="field"><span>Role to preview</span><select value={preview} onChange={event => setPreview(event.target.value)}>
+            <option value="current">Your current access</option>
+            <optgroup label="Built-in access levels">{builtIns.map(role => <option key={role} value={role}>{role === "admin" ? "Administrator" : role === "operations" ? "Operations" : role === "discipline" ? "Discipline" : "Crew"}</option>)}</optgroup>
+            <optgroup label="Configured portal roles (crew baseline)">{snapshot.catalog.map(role => <option key={role.id} value={"catalog:" + role.id}>{role.name}</option>)}</optgroup>
+          </select></label>
+          <div className="debug-grid">
+            <div><h4>Visible pages ({availablePages.length})</h4>{badges(availablePages)}</div>
+            <div><h4>Configured permissions</h4>{simulatedRole === "admin" ? <p>Administrator — all portal permissions</p> : badges(effectivePermissions)}</div>
+          </div>
+          <p className="debug-muted">Configured roles are previewed with the crew access level; built-in access levels may grant additional pages. Database policies still determine actual access.</p>
+        </section>
+      </>}
+  </div>;
+}
+
 function PortalManagement(props) {
   return <RoleCatalog {...props} permissions={portalPermissions} />;
 }
