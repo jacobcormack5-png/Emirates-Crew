@@ -314,6 +314,20 @@ function PortalApp({ session }) {
   useEffect(() => {
     window.localStorage.setItem("emirates-portal-theme", theme);
   }, [theme]);
+  useEffect(() => {
+    if (!mobile) return;
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") setMobile(false);
+    };
+    const desktop = window.matchMedia("(min-width: 1025px)");
+    const onResize = () => { if (desktop.matches) setMobile(false); };
+    window.addEventListener("keydown", onKeyDown);
+    desktop.addEventListener("change", onResize);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      desktop.removeEventListener("change", onResize);
+    };
+  }, [mobile]);
   const notify = (m) => {
     setToast(m);
     setTimeout(() => setToast(""), 2400);
@@ -481,7 +495,7 @@ function PortalApp({ session }) {
   );
   return (
     <div className="app" data-theme={theme}>
-      <aside className={mobile ? "open" : ""}>
+      <aside id="portal-navigation" className={mobile ? "open" : ""}>
         <div className="side-head">
           <Logo />
           <button
@@ -522,10 +536,13 @@ function PortalApp({ session }) {
           </button>
         </div>
       </aside>
+      {mobile && <button className="mobile-nav-backdrop" aria-label="Close navigation" onClick={() => setMobile(false)} />}
       <main>
         <header>
           <button
             aria-label="Open navigation"
+            aria-expanded={mobile}
+            aria-controls="portal-navigation"
             className="icon-btn menu"
             onClick={() => setMobile(true)}
           >
@@ -548,6 +565,7 @@ function PortalApp({ session }) {
             )}
             <button
               className="user user-button"
+              aria-label="Open profile settings"
               onClick={() => setProfileOpen(true)}
             >
               <div>
@@ -962,6 +980,7 @@ function Allocations({ flights, setFlights, notify, userId, rpName }) {
             <section className="panel allocation" key={f.id}>
               <button
                 className="allocation-head"
+                aria-expanded={open === f.id}
                 onClick={() => setOpen(open === f.id ? null : f.id)}
               >
                 <div className="route-icon">
