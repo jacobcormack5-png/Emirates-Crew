@@ -5,7 +5,7 @@ import "./roleCatalog.css";
 
 const managementPermissions = new Set([
   "Manage documents", "Create vacancies", "Claim flights", "Schedule flights",
-  "Review absences", "Manage discipline",
+  "Review absences", "Manage discipline", "View debug dashboard",
 ]);
 
 const descriptions = {
@@ -20,6 +20,7 @@ const descriptions = {
   "Schedule flights": "Create and manage flight operations.",
   "Review absences": "Approve or deny absence requests.",
   "Manage discipline": "Issue and remove disciplinary actions.",
+  "View debug dashboard": "Read your own account diagnostics and preview portal permissions.",
 };
 
 const keyOf = (value) => String(value ?? "");
