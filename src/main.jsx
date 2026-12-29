@@ -309,7 +309,7 @@ function PortalApp({ session }) {
     [discordId, setDiscordId] = useState(""),
     [discordRoles, setDiscordRoles] = useState([]),
     [portalRole, setPortalRole] = useState("crew"),
-    [accessPermissions, setAccessPermissions] = useState([]),
+    [syncedRoleIds, setSyncedRoleIds] = useState([]),
     [crewMembers, setCrewMembers] = useState([]);
   useEffect(() => {
     window.localStorage.setItem("emirates-portal-theme", theme);
@@ -325,6 +325,11 @@ function PortalApp({ session }) {
   };
   useEffect(() => {
     const load = async () => {
+      // The authenticated bot sync must complete before reading the profile or role catalogue.
+      const memberId = session.user.identities?.find(identity => identity.provider === "discord")?.id;
+      const roleData = memberId ? await fetchDiscordRoles(memberId).catch(() => null) : null;
+      if (!roleData) notify("Could not sync Discord roles. Refresh your profile or sign in again.");
+      setSyncedRoleIds(Array.isArray(roleData?.roleIds) ? roleData.roleIds : []);
       const [
         { data: profile },
         { data: flightRows },
@@ -355,7 +360,7 @@ function PortalApp({ session }) {
           .eq("status", "pending"),
         supabase
           .from("crew_profiles")
-          .select("id,rp_name,rank_name,discord_username,portal_role_id")
+          .select("id,rp_name,rank_name,discord_username,discord_role_ids")
           .order("rp_name"),
         supabase.from("portal_roles").select("*").order("name"),
       ]);
@@ -371,17 +376,10 @@ function PortalApp({ session }) {
         setDiscordRoles(profile.discord_roles || []);
         setRankName(profile.rank_name || "Crew Member");
         setPortalRole(profile.portal_role || "crew");
-        const assignedPortalRole = (portalRoleRows || []).find(
-          (role) => role.id === profile.portal_role_id,
-        );
-        setAccessPermissions(assignedPortalRole?.permissions || []);
         setBalance(profile.total_pay || 0);
-        if (memberId) {
-          const roleData = await fetchDiscordRoles(memberId).catch(() => null);
-          if (roleData) {
-            setDiscordRoles(roleData.roles || []);
-            setRankName(roleData.primaryRole || "Crew Member");
-          }
+        if (roleData) {
+          setDiscordRoles(roleData.roles || []);
+          setRankName(roleData.primaryRole || "Crew Member");
         }
       }
       setFlights(
@@ -427,13 +425,16 @@ function PortalApp({ session }) {
         (refreshedPortalRoleRows || portalRoleRows || []).map((role) => ({
           ...role,
           members: (profileRows || []).filter(
-            (member) => member.portal_role_id === role.id,
+            (member) => member.discord_role_ids?.includes(role.discord_role_id),
           ).length,
         })),
       );
     };
     load().catch(() => notify("Could not load your Supabase crew record"));
   }, [session.user.id]);
+  const accessPermissions = [...new Set(roles
+    .filter(role => role.discord_role_id && syncedRoleIds.includes(role.discord_role_id))
+    .flatMap(role => role.permissions || []))];
   const canEdit = ["admin","operations"].includes(portalRole) || accessPermissions.includes("Manage documents");
   const [documents,setDocuments] = useState([]);
   const [docError,setDocError] = useState(false);
@@ -476,6 +477,11 @@ function PortalApp({ session }) {
     if (n === "Disciplinary" && portalRole === "discipline") return true;
     return accessPermissions.includes(pagePermissions[n]);
   });
+  const allowedPage = visibleNav.some(([name]) => name === page) ? page : "Dashboard";
+  const goToPage = (name) => {
+    if (visibleNav.some(([item]) => item === name)) setPage(name);
+    else notify("Your Discord roles do not grant access to this page.");
+  };
   const managementStart = visibleNav.findIndex(([name]) =>
     managementPages.has(name),
   );
@@ -499,7 +505,7 @@ function PortalApp({ session }) {
                 <div className="nav-divider" aria-hidden="true" />
               )}
               <button
-                className={page === n ? "active" : ""}
+                className={allowedPage === n ? "active" : ""}
                 onClick={() => {
                   setPage(n);
                   setMobile(false);
@@ -533,10 +539,10 @@ function PortalApp({ session }) {
           </button>
           <div>
             <p>EMIRATES CREW</p>
-            <h1>{page}</h1>
+            <h1>{allowedPage}</h1>
           </div>
           <div className="header-actions">
-            {page === "Dashboard" && (
+            {allowedPage === "Dashboard" && (
               <button
                 className="theme-toggle"
                 onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
@@ -558,11 +564,11 @@ function PortalApp({ session }) {
             </button>
           </div>
         </header>
-        {page === "Dashboard" ? (
+        {allowedPage === "Dashboard" ? (
           <Dashboard
             documents={documents}
             vacancyCount={vacancyError ? "—" : vacancies.length}
-            go={setPage}
+            go={goToPage}
             rpName={rpName}
             rankName={rankName}
             flights={flights}
@@ -574,7 +580,7 @@ function PortalApp({ session }) {
           <Page
             docsProps={{documents,setDocuments,canEdit,error:docError}}
             vacancyProps={{canPublish, vacancies, setVacancies, vacancyError}}
-            name={page}
+            name={allowedPage}
             flights={flights}
             setFlights={setFlights}
             balance={balance}
@@ -606,6 +612,7 @@ function PortalApp({ session }) {
           roles={discordRoles}
           setRoles={setDiscordRoles}
           setPortalRoles={setRoles}
+          setSyncedRoleIds={setSyncedRoleIds}
           crewMembers={crewMembers}
           close={() => setProfileOpen(false)}
           notify={notify}
@@ -1881,8 +1888,7 @@ function Disciplinary({ items, setItems, notify, userId, crewMembers }) {
     </div>
   );
 }
-function PortalManagement({ roles, setRoles, notify, userId, crewMembers }) {
-  const [newRoleName, setNewRoleName] = useState("");
+function PortalManagement({ roles, setRoles, notify }) {
   const [saving, setSaving] = useState(false);
   const toggle = (index, p) =>
     setRoles(
@@ -1897,20 +1903,6 @@ function PortalManagement({ roles, setRoles, notify, userId, crewMembers }) {
           : r,
       ),
     );
-  const createRole = async (event) => {
-    event.preventDefault();
-    const name = newRoleName.trim();
-    if (name.length < 2) return notify("Enter a role name");
-    const { data, error } = await supabase
-      .from("portal_roles")
-      .insert({ name, permissions: [], created_by: userId })
-      .select()
-      .single();
-    if (error) return notify(error.message);
-    setRoles([...roles, { ...data, members: 0 }].sort((a, b) => a.name.localeCompare(b.name)));
-    setNewRoleName("");
-    notify(`${name} created`);
-  };
   const saveRoles = async () => {
     setSaving(true);
     const results = await Promise.all(
@@ -1931,15 +1923,6 @@ function PortalManagement({ roles, setRoles, notify, userId, crewMembers }) {
     setRoles(roles.filter((item) => item.id !== role.id));
     notify(`${role.name} removed`);
   };
-  const assignRole = async (memberId, roleId) => {
-    const nextRoleId = roleId ? Number(roleId) : null;
-    const { error } = await supabase.rpc("assign_portal_role", {
-      target_user: memberId,
-      new_role_id: nextRoleId,
-    });
-    if (error) return notify(error.message);
-    notify("Member role updated");
-  };
   return (
     <div className="roles">
       <div className="manager-toolbar panel">
@@ -1947,7 +1930,7 @@ function PortalManagement({ roles, setRoles, notify, userId, crewMembers }) {
           <Users />
           <div>
             <strong>Role permissions</strong>
-            <span>Control what each portal role can access.</span>
+            <span>Choose permissions for synced Discord roles. Staff inherit the combined permissions of all their roles when they sign in.</span>
           </div>
         </div>
         <button
@@ -1958,20 +1941,7 @@ function PortalManagement({ roles, setRoles, notify, userId, crewMembers }) {
           <Save /> {saving ? "Saving…" : "Save changes"}
         </button>
       </div>
-      <form className="panel role-create" onSubmit={createRole}>
-        <div>
-          <strong>Create portal role</strong>
-          <span>Add a role, then choose exactly what it can access.</span>
-        </div>
-        <input
-          value={newRoleName}
-          onChange={(event) => setNewRoleName(event.target.value)}
-          placeholder="Role name"
-          maxLength={100}
-          required
-        />
-        <button className="primary" type="submit"><Plus /> Create role</button>
-      </form>
+      <div className="panel role-create"><div><strong>Automatic Discord role access</strong><span>Manage roles in Discord. Unlinked roles will be matched when the bot next syncs a crew member.</span></div></div>
       {roles.map((role, index) => (
         <section className="panel role" key={role.id}>
           <div className="role-head">
@@ -1993,7 +1963,7 @@ function PortalManagement({ roles, setRoles, notify, userId, crewMembers }) {
               </span>
             </div>
             <div className="role-actions">
-              <Chip>{role.source === "discord" ? "DISCORD SYNCED" : "PORTAL ROLE"}</Chip>
+              <Chip>{role.discord_role_id ? "DISCORD SYNCED" : "AWAITING DISCORD LINK"}</Chip>
               <button className="icon-btn danger" aria-label={`Delete ${role.name}`} onClick={() => removeRole(role)}>
                 <Trash2 />
               </button>
@@ -2029,23 +1999,7 @@ function PortalManagement({ roles, setRoles, notify, userId, crewMembers }) {
           </div>))}
         </section>
       ))}
-      <section className="panel role-assignments">
-        <div className="section-title">
-          <div><p>ACCESS</p><h3>Assign member roles</h3></div>
-          <Chip>{crewMembers.length} MEMBERS</Chip>
-        </div>
-        <div className="assignment-list">
-          {crewMembers.map((member) => (
-            <label key={member.id}>
-              <span><strong>{member.rp_name}</strong><small>{member.rank_name || member.discord_username || "Crew member"}</small></span>
-              <select defaultValue={member.portal_role_id || ""} onChange={(event) => assignRole(member.id, event.target.value)}>
-                <option value="">No portal role</option>
-                {roles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
-              </select>
-            </label>
-          ))}
-        </div>
-      </section>
+
     </div>
   );
 }
@@ -2100,6 +2054,7 @@ function ProfileModal({
   roles,
   setRoles,
   setPortalRoles,
+  setSyncedRoleIds,
   crewMembers,
   close,
   notify,
@@ -2114,6 +2069,7 @@ function ProfileModal({
     try {
       const data = await fetchDiscordRoles(memberId.trim());
       setRoles(data.roles || []);
+      setSyncedRoleIds(Array.isArray(data.roleIds) ? data.roleIds : []);
       setRankName(data.primaryRole || "Crew Member");
       setDiscordId(memberId.trim());
       const { data: syncedPortalRoles } = await supabase
@@ -2125,7 +2081,7 @@ function ProfileModal({
           syncedPortalRoles.map((role) => ({
             ...role,
             members: crewMembers.filter(
-              (member) => member.portal_role_id === role.id,
+              (member) => member.discord_role_ids?.includes(role.discord_role_id),
             ).length,
           })),
         );
