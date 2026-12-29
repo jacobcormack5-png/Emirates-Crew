@@ -34,6 +34,7 @@ import {
   Moon,
 } from "lucide-react";
 import "./styles.css";
+import { getAbsenceStats } from "./absenceStats.js";
 import { supabase, supabaseConfigured } from "./supabase";
 
 async function fetchDiscordRoles(discordId) {
@@ -1142,20 +1143,36 @@ function AbsenceReview({ notify, userId }) {
   const [reviewNote, setReviewNote] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [requestError, setRequestError] = useState("");
 
   const loadRequests = async () => {
     setLoading(true);
-    const [{ data: requestRows, error }, { data: profiles }] =
-      await Promise.all([
-        supabase
+    setRequestError("");
+    // Fetch every accessible absence record, not just the first PostgREST page.
+    const fetchRequests = async () => {
+      const rows = [];
+      const pageSize = 500;
+      for (let offset = 0; ; offset += pageSize) {
+        const { data, error } = await supabase
           .from("loa_requests")
           .select("*")
-          .order("created_at", { ascending: false }),
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(offset, offset + pageSize - 1);
+        if (error) return { error };
+        rows.push(...(data || []));
+        if (!data || data.length < pageSize) return { data: rows };
+      }
+    };
+    const [{ data: requestRows, error }, { data: profiles }] =
+      await Promise.all([
+        fetchRequests(),
         supabase
           .from("crew_profiles")
           .select("id,rp_name,rank_name,discord_username"),
       ]);
     if (error) {
+      setRequestError("Could not load absence requests. Please refresh.");
       setLoading(false);
       return notify(error.message);
     }
@@ -1178,13 +1195,20 @@ function AbsenceReview({ notify, userId }) {
   const pending = requests.filter((request) => request.status === "pending");
   const history = requests.filter((request) => request.status !== "pending");
   const selected = pending.find((request) => request.id === selectedId) || null;
+  const stats = getAbsenceStats(requests);
+  const statCards = [
+    { label: "Currently on LOA", value: stats.activeCrew, detail: "Crew on approved leave today" },
+    { label: "Upcoming LOA", value: stats.upcomingCrew, detail: "Crew with future approved leave" },
+    { label: "Awaiting review", value: stats.pending, detail: "Pending requests" },
+    { label: "Reviewed this month", value: stats.approvedThisMonth + stats.deniedThisMonth, detail: `${stats.approvedThisMonth} approved · ${stats.deniedThisMonth} denied` },
+  ];
 
   useEffect(() => {
     if (!selectedId && pending[0]) setSelectedId(pending[0].id);
   }, [requests, selectedId]);
 
   const decide = async (status) => {
-    if (!selected || saving) return;
+    if (!selected || saving || loading || requestError) return;
     setSaving(true);
     const note = reviewNote.trim();
     const reviewedAt = new Date().toISOString();
@@ -1229,7 +1253,7 @@ function AbsenceReview({ notify, userId }) {
         <div>
           <ClipboardCheck />
           <div>
-            <strong>{pending.length} awaiting review</strong>
+            <strong>{loading ? "Loading requests…" : requestError ? "Requests unavailable" : `${pending.length} awaiting review`}</strong>
             <span>Approve or deny submitted absence requests.</span>
           </div>
         </div>
@@ -1239,16 +1263,19 @@ function AbsenceReview({ notify, userId }) {
       </section>
 
       <div className="absence-review-grid">
+        <div className="review-overview">
         <section className="panel review-queue">
           <div className="section-title">
             <div>
               <p>PENDING</p>
               <h3>Review queue</h3>
             </div>
-            <Chip>{pending.length}</Chip>
+            <Chip>{loading || requestError ? "—" : pending.length}</Chip>
           </div>
           {loading ? (
             <div className="review-empty">Loading requests…</div>
+          ) : requestError ? (
+            <div className="review-empty">{requestError}</div>
           ) : pending.length ? (
             <div className="review-cards">
               {pending.map((request) => (
@@ -1281,6 +1308,23 @@ function AbsenceReview({ notify, userId }) {
             </div>
           )}
         </section>
+
+        <section className="panel review-statistics">
+          <div className="section-title">
+            <div><p>WORKFORCE</p><h3>Absence overview</h3></div>
+            <CalendarDays aria-hidden="true" />
+          </div>
+          <div className="absence-stat-grid" aria-live="polite">
+            {statCards.map(({ label, value, detail }) => (
+              <div className="absence-stat" key={label}>
+                <span>{label}</span>
+                <strong>{loading || requestError ? "—" : value}</strong>
+                <small>{requestError ? "Unavailable" : loading ? "Loading…" : detail}</small>
+              </div>
+            ))}
+          </div>
+        </section>
+        </div>
 
         <section className="panel review-detail">
           {selected ? (
@@ -1322,14 +1366,14 @@ function AbsenceReview({ notify, userId }) {
                 <button
                   className="decision deny"
                   onClick={() => decide("denied")}
-                  disabled={saving}
+                  disabled={saving || loading || Boolean(requestError)}
                 >
                   <XCircle /> Deny request
                 </button>
                 <button
                   className="decision approve"
                   onClick={() => decide("approved")}
-                  disabled={saving}
+                  disabled={saving || loading || Boolean(requestError)}
                 >
                   <CheckCircle2 /> Approve request
                 </button>
@@ -1352,7 +1396,11 @@ function AbsenceReview({ notify, userId }) {
             <h3>Review history</h3>
           </div>
         </div>
-        {history.length ? (
+        {requestError ? (
+          <div className="review-empty compact">{requestError}</div>
+        ) : loading ? (
+          <div className="review-empty compact">Loading history…</div>
+        ) : history.length ? (
           <div className="history-list">
             {history.slice(0, 12).map((request) => (
               <div className="history-row" key={request.id}>

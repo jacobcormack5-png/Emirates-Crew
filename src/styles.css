@@ -573,6 +573,172 @@ header h1 {
   color: #281f20;
   border-color: var(--line);
 }
+
+/* Light theme: keep dark navigation separate from the light dashboard rail. */
+.app[data-theme="light"] {
+  --muted: #655d59;
+  --light-surface: #f8f5f3;
+  --light-control-border: #9b8b85;
+  --light-accent: #920014;
+}
+.app[data-theme="light"] .rail,
+.app[data-theme="light"] .rail .panel {
+  color: var(--white);
+}
+.app[data-theme="light"] :is(header p, .eyebrow, .page-intro p, .section-title p) {
+  color: var(--light-accent);
+}
+.app[data-theme="light"] .primary {
+  color: #fff;
+}
+.app[data-theme="light"] .primary:hover:not(:disabled) {
+  background: #850011 !important;
+}
+.app[data-theme="light"] .primary:disabled {
+  background: #a90016 !important;
+  color: #fff;
+  opacity: .65;
+  cursor: not-allowed;
+}
+.app[data-theme="light"] :is(.filters > button, .review-toolbar button, .role-sync button,
+  .modal-actions > button:not(.primary), .modal-head > button, .admin-form > button:not(.primary),
+  .next button, .upcoming-card button, .job button, .empty button:not(.primary),
+  .section-title button:not(.primary), .quick > div:last-child):not(.primary) {
+  background: #fff;
+  color: var(--white);
+  border-color: var(--light-control-border);
+}
+.app[data-theme="light"] :is(.filters > button, .review-toolbar button, .role-sync button,
+  .modal-actions > button:not(.primary), .modal-head > button, .admin-form > button:not(.primary),
+  .next button, .upcoming-card button, .job button, .empty button:not(.primary),
+  .section-title button:not(.primary)):not(.primary):hover:not(:disabled) {
+  background: #f3eae7;
+  color: var(--white);
+}
+.app[data-theme="light"] .filters label {
+  background: #fff;
+  border-color: var(--light-control-border);
+  color: var(--muted);
+}
+.app[data-theme="light"] .filters label input {
+  background: transparent;
+  color: var(--white);
+}
+.app[data-theme="light"] :is(input, textarea)::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.app[data-theme="light"] :is(.field input, .field select, .field textarea, .role-name-input,
+  .role-create input, .assignment-list select) {
+  border-color: var(--light-control-border);
+}
+.app[data-theme="light"] .filters label:focus-within {
+  outline: 2px solid var(--light-accent);
+  outline-offset: 2px;
+}
+.app[data-theme="light"] :is(main, .profile-modal) :is(button, a, input, select, textarea):focus-visible {
+  outline: 2px solid var(--light-accent);
+  outline-offset: 3px;
+}
+.app[data-theme="light"] .filters label input:focus-visible {
+  outline: none;
+}
+.app[data-theme="light"] :is(.profile-identity, .assignment-list label, .mini-flight, .role-create,
+  .permission-grid label, .review-date-grid > div, .review-reason) {
+  background: var(--light-surface);
+  color: var(--white);
+  border: 1px solid var(--line);
+}
+.app[data-theme="light"] .profile-identity .avatar {
+  border: 1px solid var(--line);
+}
+.app[data-theme="light"] .modal-head > button {
+  border: 1px solid var(--light-control-border);
+  color: var(--white);
+}
+.app[data-theme="light"] .role-sync {
+  border-color: var(--light-control-border);
+}
+.app[data-theme="light"] .profile-identity span,
+.app[data-theme="light"] .role-sync span,
+.app[data-theme="light"] .assignment-list small {
+  color: var(--muted);
+}
+.app[data-theme="light"] .next .plane-icon,
+.app[data-theme="light"] :is(.doc-icon, .route-icon, .empty-icon, .review-avatar) {
+  background: #f1e3e5;
+  color: var(--light-accent);
+}
+.app[data-theme="light"] .progress {
+  background: #e4d9d5;
+}
+.app[data-theme="light"] .progress i {
+  background: var(--red);
+}
+.app[data-theme="light"] .hero .chip:not(.green) {
+  color: #fff;
+  background: #382327b3;
+  border-color: #ffffff60;
+}
+.app[data-theme="light"] .chip.green {
+  background: #e4f3e8;
+  color: #205b38;
+  border-color: #7eac8b;
+}
+.app[data-theme="light"] .flight > p:not(.eyebrow) {
+  color: var(--muted);
+}
+.app[data-theme="light"] .history-row {
+  background: transparent;
+}
+.app[data-theme="light"] .review-status.approved,
+.app[data-theme="light"] .decision.approve {
+  color: #205637;
+  background: #e4f3e8;
+  border-color: #558868;
+}
+.app[data-theme="light"] .review-status.denied,
+.app[data-theme="light"] .decision.deny {
+  color: #8d1425;
+  background: #f8e5e8;
+  border-color: #b66a75;
+}
+.app[data-theme="light"] .review-status.withdrawn {
+  color: #4b4340;
+  background: #e8e1de;
+}
+.app[data-theme="light"] .permission-grid i {
+  background: #80716b;
+}
+.app[data-theme="light"] .permission-grid input:checked + i {
+  background: var(--red);
+}
+.app[data-theme="light"] .slots button {
+  background: #fff;
+  border-color: var(--light-control-border);
+  color: var(--muted);
+}
+.app[data-theme="light"] .slots button:hover:not(:disabled),
+.app[data-theme="light"] .slots button.occupied {
+  background: #f8e5e8;
+  color: #8d1425;
+  border-color: #b66a75;
+}
+.app[data-theme="light"] .manage-row .flight-actions button.secondary {
+  background: #fff;
+  color: var(--white);
+  border-color: var(--light-control-border);
+}
+.app[data-theme="light"] :is(.manage-row button.end-flight, .manage-row button:not(.secondary), .icon-btn.danger) {
+  background: #f8e5e8;
+  color: #8d1425;
+  border-color: #b66a75;
+}
+.app[data-theme="light"] :is(.admin-form > .section-title > svg, .review-toolbar > div > svg,
+  .manager-toolbar > div > svg, .case > svg, .mini-flight > svg) {
+  color: var(--light-accent);
+}
+
 .next {
   text-align: center;
   padding: 18px;
@@ -1445,6 +1611,42 @@ header h1 {
 .review-queue,
 .review-detail,
 .review-history { padding: 22px; }
+
+/* Give the available review column a live absence overview. */
+.review-overview { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.review-statistics { padding: 20px 22px; min-width: 0; }
+.review-statistics .section-title { margin-bottom: 16px; gap: 8px; }
+.review-statistics .section-title > svg { width: 19px; flex-shrink: 0; color: #e26372; }
+.absence-stat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.absence-stat {
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: var(--ink);
+  border-radius: 11px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  overflow-wrap: anywhere;
+}
+.absence-stat span { font-size: 11px; font-weight: 700; }
+.absence-stat strong { font: 700 29px "Emirates", sans-serif; line-height: 1.1; }
+.absence-stat small { font-size: 10px; color: var(--muted); line-height: 1.4; }
+.app[data-theme="light"] .absence-stat { background: var(--light-surface); }
+.app[data-theme="light"] .review-statistics .section-title > svg { color: var(--light-accent); }
+@media (max-width: 1200px) {
+  .absence-review-grid { grid-template-columns: minmax(0, 1fr); }
+  .review-overview { display: contents; }
+  .review-queue { order: 0; }
+  .review-detail { order: 1; }
+  .review-statistics { order: 2; }
+}
+@media (max-width: 400px) {
+  .review-statistics { padding: 16px; }
+  .absence-stat { padding: 10px; }
+  .absence-stat strong { font-size: 25px; }
+}
+
 .review-queue .section-title,
 .review-detail .section-title,
 .review-history .section-title { margin-bottom: 20px; }
