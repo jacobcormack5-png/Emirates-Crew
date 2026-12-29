@@ -88,6 +88,7 @@ const portalPermissions = [
   "Schedule flights",
   "Review absences",
   "Manage discipline",
+  "View debug dashboard",
 ];
 const pagePermissions = {
   Allocations: "View allocations",
@@ -97,12 +98,13 @@ const pagePermissions = {
   Vacancies: "View vacancies",
   "Absence Review": "Review absences",
   Disciplinary: "Manage discipline",
+  Debug: "View debug dashboard",
 };
 function getVisibleNav(portalRole, accessPermissions) {
   const canEdit = ["admin", "operations"].includes(portalRole) || accessPermissions.includes("Manage documents");
   const canPublish = ["admin", "operations"].includes(portalRole) || accessPermissions.includes("Create vacancies");
   return nav.filter(([n]) => {
-    if (n === "Portal Management" || n === "Debug") return portalRole === "admin";
+    if (n === "Portal Management") return portalRole === "admin";
     if (n === "Dashboard") return true;
     if (portalRole === "admin") return true;
     if (n === "Documentation" && canEdit) return true;
@@ -491,6 +493,7 @@ function PortalApp({ session }) {
   const managementStart = visibleNav.findIndex(([name]) =>
     managementPages.has(name),
   );
+  const administrationStart = visibleNav.findIndex(([name]) => name === "Portal Management" || name === "Debug");
   return (
     <div className="app" data-theme={theme}>
       <aside className={mobile ? "open" : ""}>
@@ -507,10 +510,10 @@ function PortalApp({ session }) {
         <nav>
           {visibleNav.map(([n, I], index) => (
             <React.Fragment key={n}>
-              {(index === managementStart || n === "Portal Management") && (
+              {(index === managementStart || index === administrationStart) && (
                 <div className="nav-divider" aria-hidden="true" />
               )}
-              {n === "Portal Management" && <span className="nav-category">Administration</span>}
+              {index === administrationStart && <span className="nav-category">Administration</span>}
               <button
                 className={page === n ? "active" : ""}
                 onClick={() => {
@@ -584,7 +587,7 @@ function PortalApp({ session }) {
             discipline={discipline}
           />
         ) : page === "Debug" ? (
-          portalRole === "admin" ? <DebugPage session={session} context={{ rpName, rankName, discordId, discordRoles, roleLookup, portalRole, accessPermissions }} /> : <div className="page"><Empty icon={ShieldAlert} title="Access restricted" text="Administrator access is required." /></div>
+          (portalRole === "admin" || accessPermissions.includes(pagePermissions.Debug)) ? <DebugPage session={session} context={{ rpName, rankName, discordId, discordRoles, roleLookup, portalRole, accessPermissions }} /> : <div className="page"><Empty icon={ShieldAlert} title="Access restricted" text="Debug dashboard permission is required." /></div>
         ) : (
           <Page
             docsProps={{documents,setDocuments,canEdit,error:docError}}
@@ -1959,10 +1962,11 @@ function DebugPage({ session, context }) {
         .select("id,rp_name,rank_name,discord_id,discord_username,discord_roles,portal_role,portal_role_id")
         .eq("id", auth.user.id).single();
       if (profileError || !profile) throw Error("Your crew profile could not be loaded.");
-      if (profile.portal_role !== "admin") throw Error("Administrator access is required.");
       const { data: access, error: accessError } = await supabase.rpc("crew_access");
       if (accessError || access !== "allowed") throw Error("Crew access could not be verified.");
       const { data: catalog, error: catalogError } = await supabase.from("portal_roles").select("id,name,permissions").order("name");
+      const role = catalog?.find(item => String(item.id) === String(profile.portal_role_id));
+      if (profile.portal_role !== "admin" && (catalogError || !role?.permissions?.includes(pagePermissions.Debug))) throw Error("Debug dashboard permission is required.");
       if (!active) return;
       setSnapshot({
         profile, catalog: catalog || [], catalogError: Boolean(catalogError),
@@ -1972,7 +1976,7 @@ function DebugPage({ session, context }) {
     }
     check().catch(e => { if (active) setError(e.message || "Diagnostics could not be loaded."); });
     return () => { active = false; };
-  }, [session.user.id, revision]);
+  }, [session.user.id, revision, context.portalRole, context.accessPermissions]);
 
   const db = snapshot?.profile;
   const dbRoles = Array.isArray(db?.discord_roles) ? db.discord_roles : [];
