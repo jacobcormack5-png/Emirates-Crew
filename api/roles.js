@@ -21,7 +21,6 @@ async function syncRoles(request, response) {
   if (request.method !== "GET")
     return response.status(405).json({ error: "Method not allowed" });
   if (
-    !process.env.EMIRATES_BOT_URL ||
     !(process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL) ||
     !process.env.VITE_SUPABASE_PUBLISHABLE_KEY
   )
@@ -59,10 +58,9 @@ async function syncRoles(request, response) {
   if (discordId !== linkedId)
     return response.status(403).json({ error: "Use the Discord account linked to your sign-in." });
 
-  const url = new URL(process.env.EMIRATES_BOT_URL.trim());
-  // Only forward crew sessions to the verified Emirates Core service.
-  if (url.origin !== "https://emirates-core-production-4513c89e.up.railway.app")
-    return response.status(503).json({ error: "Unverified Emirates Core host." });
+  // Railway confirms this is the current Emirates-Core production service domain.
+  // Pin the destination here rather than forwarding user sessions to a stale or arbitrary URL.
+  const url = new URL("https://emirates-core-production-55d41d35.up.railway.app");
   url.pathname = "/api/roles";
   url.search = new URLSearchParams({ discordId, crewId: user.id, project: new URL(process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL).origin }).toString();
   if (accessOnly) url.searchParams.set("access","1");
@@ -77,7 +75,7 @@ async function syncRoles(request, response) {
     const status = upstream?.status;
     console.warn("Emirates Core role lookup", status || "unreachable");
     if (status === 404 && data?.message === "Application not found")
-      return response.status(502).json({ error: "Railway could not find Emirates Core. Ask an admin to update EMIRATES_BOT_URL in Vercel." });
+      return response.status(502).json({ error: "Railway could not find Emirates Core. Ask an admin to check its production domain." });
     if (status === 500 && data?.error === "Sync failed")
       return response.status(500).json({ error: "Emirates Core could not save roles to the crew database." });
     if (status === 401 || status === 403)
