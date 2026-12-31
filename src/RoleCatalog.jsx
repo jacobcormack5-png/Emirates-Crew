@@ -5,11 +5,13 @@ import "./roleCatalog.css";
 
 const managementPermissions = new Set([
   "Manage documents", "Create vacancies", "Claim flights", "Schedule flights",
-  "Review absences", "Manage discipline",
+  "Review absences", "Manage discipline", "View debug dashboard", "Manage flight bids",
 ]);
 
 const descriptions = {
-  "View allocations": "Browse the flight roster.",
+  "View allocations": "Browse flights and confirmed duty assignments.",
+  "Submit flight bids": "Request preferred duties for a dispatcher to review.",
+  "Manage flight bids": "Approve, decline and remove allocations on flights you claim.",
   "Submit absence": "Submit and track leave requests.",
   "View records": "Access personal disciplinary records.",
   "View documentation": "Read crew documents.",
@@ -20,6 +22,7 @@ const descriptions = {
   "Schedule flights": "Create and manage flight operations.",
   "Review absences": "Approve or deny absence requests.",
   "Manage discipline": "Issue and remove disciplinary actions.",
+  "View debug dashboard": "Read your own account diagnostics and preview portal permissions.",
 };
 
 const keyOf = (value) => String(value ?? "");

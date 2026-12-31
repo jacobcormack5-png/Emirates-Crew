@@ -1,0 +1,3 @@
+# Emirates E-Crew contributor instructions
+
+For every new page, include its access permission in Portal Management (role catalogue) at the same time as the page. Update the permission definitions, navigation and page access checks, and the Supabase permission allowlist migration. Add an accurate permission description and classification, and ensure protected database operations have matching server-side authorization or RLS. New permissions are opt-in unless explicitly requested otherwise; administrators retain existing access. Keep Portal Management itself administrator-only, since it can grant permissions. Verify admin, granted-role, and ungranted-role access before deployment.
