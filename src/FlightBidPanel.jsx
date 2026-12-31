@@ -42,8 +42,8 @@ export default function FlightBidPanel({flight, userId, dutyGroups, setFlights, 
   const reviewed=snapshot?.bids?.filter(row=>row.status!=="pending"&&row.status!=="withdrawn")||[];
   return <div className="bid-panel" aria-busy={busy}>
     <div className="bid-toolbar">
-      <div><h3>{mode==="review"?"Bid review":"Request a duty"}</h3>
-      <p>{mode==="review"?"Review requests and verify availability and qualifications before allocating.":"Bid for your preferred roles. A dispatcher must approve your request before you're allocated."}</p></div>
+      <div><h3>{mode==="review"?"Crew bids by duty":"Request a duty"}</h3>
+      <p>{mode==="review"?"Select a crew member who has bid for a duty. Confirm their qualifications and availability before assigning them.":"Bid for your preferred roles. A dispatcher must approve your request before you're allocated."}</p></div>
       <button className="secondary" disabled={busy} onClick={()=>sync()}><RefreshCw size={15}/>{busy?"Checking…":"Refresh"}</button>
     </div>
     {error&&<p className="bid-error" role="alert">{error}</p>}
@@ -51,13 +51,27 @@ export default function FlightBidPanel({flight, userId, dutyGroups, setFlights, 
     : mode==="review" ? !snapshot.can_manage ? <p className="bid-muted">Only the current flight claimant with Manage flight bids permission can review requests.</p> :
       <>
         <div className="bid-status"><strong>{pending.length} pending</strong><span>{snapshot.allocations.length} allocated</span></div>
-        {pending.length ? pending.map(row=><div className="bid-row" key={row.id}>
-          <div><strong>{row.name||"Crew member"}</strong><span>{row.duty_role} · {count(row.duty_role)}/{capacity(row.duty_role)} staffed</span></div>
-          <div className="bid-actions">
-            <button className="primary" disabled={busy||!open||count(row.duty_role)>=capacity(row.duty_role)} onClick={()=>sync("accept",null,row.id)}><Check size={15}/> Allocate</button>
-            <button className="secondary" disabled={busy||!open} onClick={()=>sync("decline",null,row.id)}><X size={15}/> Decline</button>
-          </div>
-        </div>):<p className="bid-muted">No pending bids.</p>}
+        {pending.length ? dutyGroups.map(group=>{
+          const duties=group.roles.filter(([role])=>pending.some(row=>row.duty_role===role));
+          if(!duties.length)return null;
+          return <div className="duty-group" key={group.title}>
+            <h3>{group.title}</h3>
+            {duties.map(([role,limit])=>{
+              const applicants=pending.filter(row=>row.duty_role===role);
+              const filled=count(role);
+              return <section className="bid-reviewed" key={role}>
+                <div className="bid-status"><strong>{role}</strong><span>{filled}/{limit} staffed · {applicants.length} pending {applicants.length===1?"bid":"bids"}</span></div>
+                {applicants.map(row=><div className="bid-row" key={row.id}>
+                  <div><strong>{row.name||"Crew member"}</strong><span>{filled>=limit?"Duty fully staffed":"Requested "+role}</span></div>
+                  <div className="bid-actions">
+                    <button className="primary" disabled={busy||!open||filled>=limit} onClick={()=>sync("accept",null,row.id)}><Check size={15}/> Assign crew</button>
+                    <button className="secondary" disabled={busy||!open} onClick={()=>sync("decline",null,row.id)}><X size={15}/> Decline</button>
+                  </div>
+                </div>)}
+              </section>;
+            })}
+          </div>;
+        }):<p className="bid-muted">No pending bids.</p>}
         {reviewed.length>0&&<div className="bid-reviewed"><h4>Reviewed bids</h4>{reviewed.map(row=><div className="bid-row" key={row.id}><div><strong>{row.name||"Crew member"}</strong><span>{row.duty_role} · {labels[row.status]}</span></div>{row.status==="accepted"&&<button className="secondary" disabled={busy||!open} onClick={()=>sync("unassign",null,row.id)}>Remove allocation</button>}</div>)}</div>}
       </>
     : <>

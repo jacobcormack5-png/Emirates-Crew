@@ -1703,7 +1703,7 @@ function Operations({
                 <ClipboardCheck />
                 {f.claim ? "Release claim" : "Claim flight"}
               </button>
-              {f.claim?.claimed_by === userId && canManageBids && <button className="primary" onClick={()=>setBidFlightId(f.id)}><ClipboardCheck/> Review bids</button>}
+              {canManageBids && <button className="primary" disabled={f.claim?.claimed_by !== userId} title={f.claim?.claimed_by === userId ? "Assign crew to their requested duties" : "Claim this flight to assign its bids"} onClick={()=>setBidFlightId(f.id)}><ClipboardCheck/> Assign roles</button>}
               {canSchedule && (
                 <button className="secondary" disabled={cancelling !== null} onClick={() => cancelFlight(f)}>{cancelling === f.id ? "Cancelling…" : "Cancel flight"}</button>
               )}
@@ -1726,8 +1726,8 @@ function Operations({
         </details>)}
       </section>}
       {bidFlight && <div className="modal-backdrop">
-        <section role="dialog" aria-modal="true" aria-label="Review flight bids" className="panel profile-modal bid-modal">
-          <div className="modal-head"><div><p className="eyebrow">{bidFlight.code} · {bidFlight.origin} → {bidFlight.destination}</p><h2>Review flight bids</h2></div>
+        <section role="dialog" aria-modal="true" aria-label="Assign flight roles" className="panel profile-modal bid-modal">
+          <div className="modal-head"><div><p className="eyebrow">{bidFlight.code} · {bidFlight.origin} → {bidFlight.destination}</p><h2>Assign flight roles</h2></div>
             <button aria-label="Close bid review" onClick={()=>setBidFlightId(null)}><X/></button>
           </div>
           <FlightBidPanel key={bidFlight.id} flight={bidFlight} mode="review" userId={userId} dutyGroups={dutyGroups} setFlights={setFlights} notify={notify}/>
